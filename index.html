@@ -298,8 +298,8 @@ try{localStorage.removeItem('f2cpAuth')}catch(e){} // old builds remembered the 
   <div class="sm">ชื่อจุด / Remark</div><input id="fName" style="width:100%" placeholder="เช่น สนาม ฮ. พล.ร.6">
   <div class="row" style="margin-top:8px"><button class="pri" onclick="addFromForm()">Add ROUTE</button></div>
   <div class="sm" id="modeHint"></div>
-  <div class="row"><span class="sm" style="flex:none" id="lineLb">เส้นทาง</span><select id="lineSt" onchange="setLine(this.value)"><option value="solid">เส้นทึบ</option><option value="dash">เส้นประ</option></select><span class="sm" style="flex:none">Tic mark</span><select id="tickSt" onchange="S.ui.tick=+this.value;draw()" title="ขีดบอกระยะบนเส้นทาง นับใหม่ทุกจุด FLY OVER"><option value="0">ไม่มี</option><option value="5">ทุก 5 NM</option><option value="10">ทุก 10 NM</option></select></div>
-  <div class="row" style="margin:-2px 0 4px;gap:8px 14px;flex-wrap:wrap"><span class="sm" style="flex:none">Tic mark แสดง</span><label style="flex:none"><input type="checkbox" id="tkGo" style="width:auto" onchange="S.ui.tickGo=this.checked;draw()"> ขาไป (ดำ)</label><label style="flex:none;color:#7aa2ff"><input type="checkbox" id="tkBk" style="width:auto" onchange="S.ui.tickBack=this.checked;draw()"> ขากลับ (น้ำเงิน)</label></div>
+  <div class="row"><span class="sm" style="flex:none">เส้นทางหลัก</span><select id="lineSt" onchange="setLine(this.value,0)"><option value="solid">เส้นทึบ</option><option value="dash">เส้นประ</option></select><span class="sm" style="flex:none">เส้นทางสำรอง</span><select id="lineAltSt" onchange="setLine(this.value,1)"><option value="solid">เส้นทึบ</option><option value="dash">เส้นประ</option></select></div>
+  <div class="row" style="margin:2px 0 4px;gap:6px"><span class="sm" style="flex:none">Tic mark</span><select id="tickSt" style="flex:1" onchange="S.ui.tick=+this.value;draw()" title="ขีดบอกระยะบนเส้นทาง นับใหม่ทุกจุด FLY OVER"><option value="0">ไม่มี</option><option value="5">5 NM</option><option value="10">10 NM</option></select><label style="flex:none;margin:0;white-space:nowrap"><input type="checkbox" id="tkGo" style="width:auto" onchange="S.ui.tickGo=this.checked;draw()"> ขาไป (ดำ)</label><label style="flex:none;margin:0;white-space:nowrap;color:#7aa2ff"><input type="checkbox" id="tkBk" style="width:auto" onchange="S.ui.tickBack=this.checked;draw()"> ขากลับ (น้ำเงิน)</label></div>
   <div class="sm" style="display:flex;justify-content:space-between;align-items:center">ขนาดตัวเลข Tic mark<label style="color:inherit"><input type="checkbox" id="tickN" style="width:auto" onchange="S.ui.tickN=this.checked;draw()"> แสดงตัวเลข</label></div><div id="tnBox"></div>
   <div class="sm">ความหนาตัวเลข Tic mark (1 = บาง, 2 = ปกติ)</div><div id="twBox"></div>
   <div class="sm">ความยาว Tic mark</div><div id="tlBox"></div>
@@ -833,8 +833,8 @@ function addFromForm(){if(S.ui.mode==='map')return alert('โหมด On MAP: �
 function setMode(m){S.ui.mode=m;$('mOn').classList.toggle('on',m==='map');$('mLL').classList.toggle('on',m==='ll');$('llBox').style.display=m==='ll'?'':'none';
   $('modeHint').textContent=m==='map'?'คลิกบนแผนที่เพื่อเพิ่มจุดด้วยค่าในฟอร์มนี้':'กรอกพิกัดแล้วกด Add ROUTE';
   syncLock();save()}
-function lineSel(){const a=(S.ui.route||'main')==='alt';$('lineSt').value=a?S.ui.lineAlt||'dash':S.ui.line||'solid';$('lineLb').textContent=a?'เส้นทางสำรอง':'เส้นทางหลัก';$('tickSt').value=S.ui.tick||0;$('tkGo').checked=S.ui.tickGo!==false;$('tkBk').checked=!!S.ui.tickBack}
-function setLine(v){if((S.ui.route||'main')==='alt')S.ui.lineAlt=v;else S.ui.line=v;draw()}
+function lineSel(){$('lineSt').value=S.ui.line||'solid';$('lineAltSt').value=S.ui.lineAlt||'dash';$('tickSt').value=S.ui.tick||0;$('tkGo').checked=S.ui.tickGo!==false;$('tkBk').checked=!!S.ui.tickBack}
+function setLine(v,alt){if(alt)S.ui.lineAlt=v;else S.ui.line=v;draw()}
 function setStyle(s,user){S.ui.style=s;if(user){S.ui.line='solid';delete S.ui.lineAlt}lineSel();$('sA').classList.toggle('on',s==='anf');$('sC').classList.toggle('on',s==='cp');syncShow();draw()}
 map.on('zoomend',()=>{if(S.ui.style==='anf'||S.ui.tick)draw()});
 map.on('click',e=>{if(editLocked()||pvPinch||Date.now()<pvPinchUntil)return;if($('edp').style.display==='block'){closeEd();return}if(S.ui.mode==='map')addPt(e.latlng.lat,e.latlng.lng)});
