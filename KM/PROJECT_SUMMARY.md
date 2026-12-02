@@ -1,6 +1,6 @@
 # FalCon2CP – Project Summary (for AI agents / new contributors)
 
-Last updated: 2026-11-28 (synced docs with main after PR #115: DOC PLAN, REDO, Radial/DME, offline Elevation, route-aligned PDF sheets, map LOGIN). Owner: SPD (`Spidersqdn`). Owner writes Thai; reply concise, copy-paste ready.
+Last updated: 2026-12-02 (shared native raster sampling and lossless map exports). Owner: SPD (`Spidersqdn`). Owner writes Thai; reply concise, copy-paste ready.
 
 ## 1. Purpose
 Web app for helicopter mission route maps on FalconView (CADRG/RPF) charts, styled like **AirNavFlow**
@@ -50,7 +50,8 @@ README.md             user guide (Thai)
 | Place search / airports | `cwGet`, `cwDeg`, `apLoad`, `apDraw`, `setAirports`, `plLoad`, `plFind`, `srList`, `srGo`, `srPopup`, `srShow`, `srAdd` |
 | Import / export | `importFile`, `parseCSV`, `parseXML`, `setPts`, `expAs`, `routesOut`, `exportKML`, `exportCSV` |
 | DOC PLAN / SLIDE | `openDraft`, `draftOut`, `dfData`, `dfAps`, `dfImg` (`draftF`); `openSlide`, `slMap`, `buildSlide`, `slPng`, `slShare` (`slideF`) |
-| Export Map / Paper view | `prCfg`, `prRot`, `prPages`, `prUpd`, `buildPages`, `previewPages`, `naClick`, `naImgs`, `pv*`, `pvPDF`, `pvPrint` |
+| Export Map / Paper view | `prCfg`, `prRot`, `prPages`, `prUpd`, `buildPages`, `previewPages`, `naClick`, `naImage`, `pv*`, `pvPDF`, `pvPrint` |
+| Raster quality | `HiRes`, `pmTileSrc`, `tileSrc`, `screenDensity`, `rasterDensity`, `tilesReady`, `captureParts`, `pageImages` |
 | PWA update / cache | `verCheck` (HEAD index.html, compare ETag; `#upd` bar), `cacheInfo`, `clearCache`, `elvDl` |
 
 ### State model (`S`, saved as JSON in localStorage `routeS`)
@@ -82,6 +83,9 @@ README.md             user guide (Thai)
 - 🔓/🔒 beside paper-view % locks map editing (points, labels, LEG/DOG LEG boxes, tables and print-sheet handles); lock state persists.
 - Coordinates in DDM and MGRS. Base maps: PMTiles charts, OSM, satellite (Esri).
 - Paper view starts enabled by default (`pvToggle`), supports 10–400% (touch zoom-out floor via `pvMin` to avoid iPhone OOM) and two-finger pinch (`pvPinch*`/`pvEndPinch`).
+- All map views share `HiRes`: source levels follow fractional zoom, device pixel ratio and paper-view percentage, clamped to the archive's native min/max. Source images are decoded directly; no JPEG re-encoding.
+- Export Map uses the highest native PMTiles level and at least 300 DPI for page captures. `captureParts` splits pages into PNG parts below 16M pixels / 8192 px per canvas; pages load and capture sequentially. Preview, PDF and print reuse those parts; north arrows are separate overlays. Tile failures/timeouts stop export instead of saving incomplete pages.
+- DOC PLAN maps and SLIDE PNGs are 4800×2700; DOC PLAN PDF/PNG pages use 300 DPI and lossless PNG. Their fitted map panels use native source tiles, then resample to the final panel dimensions (a fitted overview cannot preserve every source pixel). Off-screen routes use SVG for sharp high-resolution captures.
 - Export Map: true scale (1:50k–1:1M), A4/A3, draggable sheets, **ตามแนวเส้นทางบิน** (route-aligned tilted sheets following the shown route), preview dialog with clickable **North arrow** per sheet (`naClick`/`naImgs`), **บันทึก PDF** and **พิมพ์** (sidebar Print button removed).
 - **DOC PLAN**: 2-page A4 draft flight plan (Word `.docx` / PDF / PNG; iOS Share Sheet files-only). Chooses primary or alternate route; p.1 map uses paper-view scale & current style; p.2 has CP/HDG/DIST/TIME/ALT table, DDM/MGRS coordinates and auto NOTE (PZ/LZ freqs from `AD.txt`, `RADAR OSCAR CONTROL`, or `DIAMOND UHF 236.000`).
 - **SLIDE**: 16:9 Mission Overview PNG (map rendered in `cp` style matching shown primary/alternate routes + table template following the shown route, or primary route if both are shown).
@@ -99,7 +103,7 @@ README.md             user guide (Thai)
   opened with **📁 IMPORT MAP**. Chrome/Edge keep a file handle (no copy); Safari stores one copy in IndexedDB.
 - Source: `C:\PFPS\map1\rpf\<series>` (cjga, ctpc, conc, cjnc, cgnc, ctlm50; no A.TOC).
   Convert on owner's PC: OSGeo4W Shell → `C:\PFPS\map1\make_rpf.bat <folder>` → `pmtiles.exe` (in `C:\PFPS\map1\`).
-  See [ONLINE.md](ONLINE.md). Cloud agents cannot download the maps (network blocked) – conversion is done locally by owner.
+  See [ONLINE.md](ONLINE.md). Conversion requires the owner's local PFPS source; online archive headers/tiles can be checked when network access permits.
 - `?map=<url>` opens another PMTiles temporarily; a URL on a site not in `config.js` asks the user first (`mapOk`). `*.pmtiles` is git-ignored – never commit maps.
 
 ## 6. Place search data
@@ -133,6 +137,7 @@ Keep separate source positions even when nearby (some are approximate). Airport 
 - Local: `python -m http.server` in repo root (or `tools/start.bat`) → open http://localhost:8000.
   PMTiles needs HTTP Range (http.server is fine for viewing; online maps are on another origin with CORS).
 - Headless: Playwright/Chromium works; external fetches may need the proxy. Stored file handles crash headless Chromium.
+- Raster regression: `node tools/test_map_quality.cjs` with Playwright/WebKit installed. Serves local synthetic PMTiles tiles; checks Retina/paper/overzoom sampling, native PNG/PDF/print, large-page slicing, tilted sheets, DOC PLAN/SLIDE and failed tile handling. No production map or route data required.
 - After merge, Pages cache ~10 min: hard reload (Ctrl+Shift+R) or add `?v=N`.
 
 ## 9. Related repos
