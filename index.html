@@ -394,8 +394,8 @@ async function lmDel(){const u=$('tileUrl').value;if(!u.startsWith('local:'))ret
   const first=$('mapSel').options[0];pickMap(first?first.value:'osm');lmOpts();$('lmInfo').textContent=`ลบ ${n} แล้ว`}
 function pmLayer(u){const f=u.startsWith('local:')&&LM[lmName(u)];
   if(u.startsWith('local:')&&!f){pmSrc=null;return L.layerGroup()}
-  const p=new pmtiles.PMTiles(f?new pmtiles.FileSource(f):u);pmSrc={u,p,max:12};const l=pmtiles.leafletRasterLayer(p,{maxZoom:18,maxNativeZoom:12});
-  p.getHeader().then(h=>{pmSrc.max=h.maxZoom;pmSrc.min=h.minZoom;l.options.maxNativeZoom=h.maxZoom;l.options.minNativeZoom=h.minZoom;
+  const p=new pmtiles.PMTiles(f?new pmtiles.FileSource(f):u),s=pmSrc={u,p,max:12,mime:''};const l=pmtiles.leafletRasterLayer(p,{maxZoom:18,maxNativeZoom:12});
+  s.hdr=p.getHeader().then(h=>{s.max=h.maxZoom;s.min=h.minZoom;s.mime={2:'image/png',3:'image/jpeg',4:'image/webp',5:'image/avif'}[h.tileType]||'';l.options.maxNativeZoom=h.maxZoom;l.options.minNativeZoom=h.minZoom;
     if(base===l)map.setMinZoom(Math.max(MINZ,(h.minZoom||0)-1)); // zooming out far below the map's own levels loads thousands of scaled tiles -> iPhone runs out of memory
     l.redraw()}).catch(()=>{});return l;}
 function pickMap(v){if(v&&v.startsWith('local:')&&!LM[lmName(v)]&&LH[lmName(v)]){const n=lmName(v);LH[n].requestPermission({mode:'read'}).then(r=>r==='granted'&&LH[n].getFile()).then(f=>{if(f){LM[n]=f;$('lmInfo').textContent=`เปิด ${n} แล้ว`;if($('tileUrl').value===v)setBase()}else lmAsk(n)}).catch(()=>lmAsk(n))}
@@ -1047,7 +1047,8 @@ async function slMap(c,X,Y,W,H,fitW){if(!window.html2canvas)await loadJS('lib/ht
   box.style.cssText=`position:absolute;left:-30000px;top:0;width:${Math.round(bw)}px;height:${Math.round(bh)}px;background:#fff`;document.body.appendChild(box);
   const m=L.map(box,{preferCanvas:true,zoomControl:false,attributionControl:false,zoomSnap:0,fadeAnimation:false,zoomAnimation:false,markerZoomAnimation:false,
     dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false});
-  try{const ctr=m.unproject(m.project(LB.getCenter(),z).subtract([0,35]),z);m.setView(ctr,z,{animate:false});
+  try{if(pmSrc&&pmSrc.hdr)await pmSrc.hdr;
+    const ctr=m.unproject(m.project(LB.getCenter(),z).subtract([0,35]),z);m.setView(ctr,z,{animate:false});
     const src=tileSrc(),lay=new HiRes({tileSize:128,src,maxNativeZoom:src.max-1,minNativeZoom:Math.max(0,src.min-1),keepBuffer:0,updateWhenIdle:false});
     const ok=new Promise(res=>{const t=setTimeout(res,30000);lay.once('load',()=>{clearTimeout(t);res()})});lay.addTo(m);
     if(S.ui.airports){await apLoad();apDraw(L.layerGroup().addTo(m),false)}
@@ -1281,16 +1282,19 @@ for(const type of ['touchend','touchcancel'])mEl.addEventListener(type,e=>{if(!p
 $('pvBox').innerHTML=pctIn('pvR',pvPct(),'pvSet(+this.value)',{min:10,max:400,step:5,nmin:10,nmax:400});
 // base-map tile source for print: returns {get(z,x,y)->Promise<img src|null>, max}
 function tileSrc(){const u=$('tileUrl').value;
-  if(/\.pmtiles$/i.test(u)&&pmSrc&&pmSrc.u===u)return {max:pmSrc.max,min:pmSrc.min||0,get:(z,x,y)=>pmSrc.p.getZxy(z,x,y).then(r=>r&&r.data?URL.createObjectURL(new Blob([r.data])):null)};
+  if(/\.pmtiles$/i.test(u)&&pmSrc&&pmSrc.u===u)return {max:pmSrc.max,min:pmSrc.min||0,get:(z,x,y)=>pmSrc.p.getZxy(z,x,y).then(r=>r&&r.data?URL.createObjectURL(new Blob([r.data],pmSrc.mime?{type:pmSrc.mime}:undefined)):null)};
   const tms=$('tms').checked&&u!==OSM&&u!==SAT;
   return {max:u===OSM?19:u===SAT?18:16,min:0,get:(z,x,y)=>Promise.resolve(L.Util.template(u,{z,x,s:'a',y:tms?(1<<z)-1-y:y}))}}
 // 128-px grid cells filled with 256-px tiles of zoom+1: 2x pixels on paper (~170-190 dpi)
+// Keep blob: URLs alive while tiles are mounted so html2canvas can re-read img.src; revoke only when the tile/map is removed.
 const HiRes=L.GridLayer.extend({createTile(co,done){const img=document.createElement('img');img.alt='';img.crossOrigin='anonymous';
-  const fin=u=>{if(u&&u.startsWith('blob:'))URL.revokeObjectURL(u);done(null,img)};this.options.src.get(co.z+1,co.x,co.y).then(s=>{if(!s){img.style.display='none';return fin()}img.onload=()=>fin(s);img.onerror=()=>{img.style.display='none';fin(s)};img.src=s}).catch(()=>{img.style.display='none';fin()});return img}});
+  const fin=()=>done(null,img);this.options.src.get(co.z+1,co.x,co.y).then(s=>{if(!s){img.style.display='none';return fin()}if(!this._map){if(s.startsWith('blob:'))URL.revokeObjectURL(s);return fin()}if(s.startsWith('blob:'))img._blob=s;img.onload=fin;img.onerror=()=>{img.style.display='none';fin()};img.src=s}).catch(()=>{img.style.display='none';fin()});return img},
+  _removeTile(k){const t=this._tiles[k],u=t&&t.el&&t.el._blob;L.GridLayer.prototype._removeTile.call(this,k);if(u)URL.revokeObjectURL(u)}});
 // build off-screen sheet pages (#prt .pg) and wait for their tiles; returns config or null
 async function buildPages(){const {c,pages,nr,nc}=prPages();if(!pages.length){alert('ยังไม่มีเส้นทาง');return null}
   if(pages.length>40&&!confirm(pages.length+' แผ่น ใช้เวลาโหลดนาน ต่อหรือไม่?'))return null;
   if(S.ui.airports)await apLoad();
+  if(pmSrc&&pmSrc.hdr)await pmSrc.hdr;
   const st=$('pgCss')||document.head.appendChild(Object.assign(document.createElement('style'),{id:'pgCss'}));
   st.textContent=`@page{size:${c.paper} ${c.land?'landscape':'portrait'};margin:${c.m}mm}`;
   prMaps.forEach(m=>m.remove());prMaps=[];const box=$('prt');box.innerHTML='';const src=tileSrc();let done=0;
@@ -1322,10 +1326,11 @@ let PV=null;
 async function previewPages(mode){try{
   if(!window.jspdf)await loadJS('lib/jspdf.umd.min.js');if(!window.html2canvas)await loadJS('lib/html2canvas.min.js');
   const r=await buildPages();if(!r)return;const {c}=r,pgs=[...$('prt').querySelectorAll('.pg')],imgs=[];
-  for(let i=0;i<pgs.length;i++){$('pInfo').textContent=`สร้างตัวอย่าง แผ่น ${i+1}/${pgs.length}...`;
-    const cv=await html2canvas(pgs[i],{scale:2,useCORS:true,backgroundColor:'#fff',logging:false,
-      onclone:d=>{d.body.classList.add('pdfcap');d.getElementById('prt').style.left='0'}});
-    imgs.push(cv.toDataURL('image/jpeg',0.9));cv.width=cv.height=0}
+  try{for(let i=0;i<pgs.length;i++){$('pInfo').textContent=`สร้างตัวอย่าง แผ่น ${i+1}/${pgs.length}...`;
+      const cv=await html2canvas(pgs[i],{scale:2,useCORS:true,backgroundColor:'#fff',logging:false,
+        onclone:d=>{d.body.classList.add('pdfcap');d.getElementById('prt').style.left='0'}});
+      imgs.push(cv.toDataURL('image/jpeg',0.9));cv.width=cv.height=0}}
+  finally{prMaps.forEach(m=>m.remove());prMaps=[];$('prt').innerHTML=''}
   PV={c,imgs,na:imgs.map(()=>null)};$('pInfo').textContent=`ตัวอย่าง ${imgs.length} แผ่น`;
   const d=$('pvw')||document.body.appendChild(Object.assign(document.createElement('div'),{id:'pvw'}));
   d.innerHTML=`<div class="pbox"><div class="phd"><b>ตัวอย่างก่อน${mode=='print'?'พิมพ์':'บันทึก PDF'} · ${imgs.length} แผ่น · 1:${c.S.toLocaleString()} · ${c.paper} ${c.land?'แนวนอน':'แนวตั้ง'}</b><button onclick="pvClose()">✕</button></div>
