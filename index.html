@@ -394,19 +394,19 @@ async function lmDel(){const u=$('tileUrl').value;if(!u.startsWith('local:'))ret
   const first=$('mapSel').options[0];pickMap(first?first.value:'osm');lmOpts();$('lmInfo').textContent=`ลบ ${n} แล้ว`}
 function pmLayer(u){const f=u.startsWith('local:')&&LM[lmName(u)];
   if(u.startsWith('local:')&&!f){pmSrc=null;return L.layerGroup()}
-  const p=new pmtiles.PMTiles(f?new pmtiles.FileSource(f):u),s=pmSrc={u,p,max:12,mime:''};const l=pmtiles.leafletRasterLayer(p,{maxZoom:18,maxNativeZoom:12});
-  s.hdr=p.getHeader().then(h=>{s.max=h.maxZoom;s.min=h.minZoom;s.mime={2:'image/png',3:'image/jpeg',4:'image/webp',5:'image/avif'}[h.tileType]||'';l.options.maxNativeZoom=h.maxZoom;l.options.minNativeZoom=h.minZoom;
+  const p=new pmtiles.PMTiles(f?new pmtiles.FileSource(f):u),s=pmSrc={u,p,max:12,min:0,mime:''};const l=new HiRes({src:pmTileSrc(s),density:screenDensity,maxZoom:18});
+  s.hdr=p.getHeader().then(h=>{s.max=h.maxZoom;s.min=h.minZoom;s.mime={2:'image/png',3:'image/jpeg',4:'image/webp',5:'image/avif'}[h.tileType]||'';
     if(base===l)map.setMinZoom(Math.max(MINZ,(h.minZoom||0)-1)); // zooming out far below the map's own levels loads thousands of scaled tiles -> iPhone runs out of memory
-    l.redraw()}).catch(()=>{});return l;}
+    l.refresh().redraw()}).catch(()=>{});return l;}
 function pickMap(v){if(v&&v.startsWith('local:')&&!LM[lmName(v)]&&LH[lmName(v)]){const n=lmName(v);LH[n].requestPermission({mode:'read'}).then(r=>r==='granted'&&LH[n].getFile()).then(f=>{if(f){LM[n]=f;$('lmInfo').textContent=`เปิด ${n} แล้ว`;if($('tileUrl').value===v)setBase()}else lmAsk(n)}).catch(()=>lmAsk(n))}
   if(/500k/i.test(v))$('pS').value='500000';else if(/250k/i.test(v))$('pS').value='250000';if(v==='osm'){$('tileUrl').value=OSM}else if(v==='sat'){$('tileUrl').value=SAT}else if(v)$('tileUrl').value=v;setBase();$('lmDel').style.display=$('tileUrl').value.startsWith('local:')?'':'none'}
 const MINZ=3;
 function setBase(){ if(base)map.removeLayer(base);base=null;if(f2cpProt($('tileUrl').value)){$('tileUrl').value=OSM;$('mapSel').value='osm'} // JOG/TPC need login
   const u=$('tileUrl').value;map.setMinZoom(MINZ);
-  base=u===OSM?L.tileLayer(OSM,{maxZoom:19,crossOrigin:true,attribution:'© OpenStreetMap'})
-    :u===SAT?L.tileLayer(SAT,{maxZoom:19,maxNativeZoom:18,crossOrigin:true,attribution:'Imagery © Esri, Maxar, Earthstar Geographics'})
+  base=u===OSM?new HiRes({src:tileSrc(),density:screenDensity,maxZoom:19,attribution:'© OpenStreetMap'})
+    :u===SAT?new HiRes({src:tileSrc(),density:screenDensity,maxZoom:19,attribution:'Imagery © Esri, Maxar, Earthstar Geographics'})
     :/\.pmtiles$/i.test(u)?pmLayer(u)
-    :L.tileLayer(u,{tms:$('tms').checked,maxZoom:18,maxNativeZoom:16,errorTileUrl:''});
+    :new HiRes({src:tileSrc(),density:screenDensity,maxZoom:18,crossOrigin:false});
   base.addTo(map); save(); }
 const grp=L.layerGroup().addTo(map);
 const kind=t=>(t||'').toUpperCase().slice(0,2);
@@ -1021,7 +1021,7 @@ async function openSlide(){if(S.pts.length<2)return alert('ต้องมี wa
     <div class="sfm">${[['ttl','หัวเรื่อง (ว่าง = เส้นทางบิน)'],['route','เส้นทางบิน'],['dist','ระยะทาง (NM)'],['alt','ความสูงบิน (ft)'],['msa','MSA (ft)'],['speed','ความเร็ว (kt)'],['ete','ใช้เวลา (นาที)'],['code','ICAO (DEP - DEST)']]
       .map(([k,t])=>`<label class="${k==='route'||k==='ttl'?'w':''}">${t}<input id="sl_${k}" onchange="slSave()"></label>`).join('')}</div>
     <div class="sbt"><button class="pri" onclick="slSave();buildSlide()">อัปเดต</button><button onclick="slPng()">บันทึก PNG</button><button onclick="slShare()">แชร์</button><button onclick="slFill(true)">ค่าเริ่มต้น</button></div>
-    <canvas id="slC" width="3200" height="1800"></canvas></div></div>`)}
+    <canvas id="slC" width="4800" height="2700"></canvas></div></div>`)}
   const o=slLoad();SL_F.forEach(k=>{if(o[k]!=null)$('sl_'+k).value=o[k]});
   if(o.sig!==slSig()||!o.route)slFill(true);
   await buildSlide()}
@@ -1045,28 +1045,27 @@ async function slMap(c,X,Y,W,H,fitW){if(!window.html2canvas)await loadJS('lib/ht
   const mw=paper?W*0.55:W,mh=paper?H*0.55:H;let bw=Math.max(pb.x-pa.x+300,mw),bh=Math.max(pb.y-pa.y+250,mh);if(bw/bh<W/H)bw=bh*W/H;else bh=bw*H/W;
   const MAXW=paper?4500:3000;if(bw>MAXW){z+=Math.log2(MAXW/bw);bh*=MAXW/bw;bw=MAXW}
   box.style.cssText=`position:absolute;left:-30000px;top:0;width:${Math.round(bw)}px;height:${Math.round(bh)}px;background:#fff`;document.body.appendChild(box);
-  const m=L.map(box,{preferCanvas:true,zoomControl:false,attributionControl:false,zoomSnap:0,fadeAnimation:false,zoomAnimation:false,markerZoomAnimation:false,
+  const m=L.map(box,{preferCanvas:false,zoomControl:false,attributionControl:false,zoomSnap:0,fadeAnimation:false,zoomAnimation:false,markerZoomAnimation:false,
     dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false});
   try{if(pmSrc&&pmSrc.hdr)await pmSrc.hdr;
     const ctr=m.unproject(m.project(LB.getCenter(),z).subtract([0,35]),z);m.setView(ctr,z,{animate:false});
-    const src=tileSrc(),lay=new HiRes({tileSize:128,src,maxNativeZoom:src.max-1,minNativeZoom:Math.max(0,src.min-1),keepBuffer:0,updateWhenIdle:false});
-    const ok=new Promise(res=>{const t=setTimeout(res,30000);lay.once('load',()=>{clearTimeout(t);res()})});lay.addTo(m);
+    const src=tileSrc(),outputScale=Math.hypot(c.getTransform().a,c.getTransform().b),lay=new HiRes({src,density:Math.max(outputScale*W/bw,src.native?Math.pow(2,src.max-z):0)});lay.addTo(m);
     if(S.ui.airports){await apLoad();apDraw(L.layerGroup().addTo(m),false)}
     const st=S.ui.style;if(!paper)S.ui.style='cp';const sh=shSet(),om=sh.main,oa=sh.alt;sh.main=rt?rt==='main':sm||!sa;sh.alt=rt?rt==='alt':sa;try{drawRoutes(L.layerGroup().addTo(m),true)}finally{sh.main=om;sh.alt=oa;S.ui.style=st}
-    await ok;await new Promise(r=>setTimeout(r,300));
+    await tilesReady(lay);
     // grow the frame so every PZ/CP/LZ table, label and DOG LEG box is fully inside (they keep their pixel size, so a big route can push them past the edge)
     {const br=box.getBoundingClientRect(),U=[0,0,bw,bh],pd=24;box.querySelectorAll('.leaflet-marker-pane *').forEach(e=>{const r=e.getBoundingClientRect();if(!r.width||!r.height)return;
         U[0]=Math.min(U[0],r.left-br.left-pd);U[1]=Math.min(U[1],r.top-br.top-pd);U[2]=Math.max(U[2],r.right-br.left+pd);U[3]=Math.max(U[3],r.bottom-br.top+pd)});
       let nw=U[2]-U[0],nh=U[3]-U[1];if(nw>bw+1||nh>bh+1){if(nw/nh<W/H)nw=nh*W/H;else nh=nw*H/W;
         const ll=m.containerPointToLatLng([(U[0]+U[2])/2,(U[1]+U[3])/2]);bw=nw;bh=nh;box.style.width=Math.round(bw)+'px';box.style.height=Math.round(bh)+'px';
         m.invalidateSize(false);m.setView(ll,m.getZoom(),{animate:false});await new Promise(r=>setTimeout(r,60));
-        if(lay.isLoading&&lay.isLoading())await new Promise(res=>{const t=setTimeout(res,30000);lay.once('load',()=>{clearTimeout(t);res()})});await new Promise(r=>setTimeout(r,300))}}
-    const cv=await html2canvas(box,{scale:Math.min(paper?3:2,2*W/bw),useCORS:true,backgroundColor:'#fff',logging:false,onclone:d=>{d.body.classList.add('pdfcap');d.getElementById('slMapBox').style.left='0'}});
-    c.drawImage(cv,X,Y,W,H)}
-  catch(e){c.fillStyle='#dfe3e8';c.fillRect(X,Y,W,H)}
+        await tilesReady(lay)}}
+    c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
+    await captureParts(box,outputScale*W/box.offsetWidth,d=>{d.body.classList.add('pdfcap');d.getElementById('slMapBox').style.left='0'},
+      (cv,p)=>c.drawImage(cv,X+p.x*W,Y+p.y*H,p.w*W,p.h*H))}
   finally{m.remove();box.remove()}
   c.lineWidth=2;c.strokeStyle='#9a9a9a';c.strokeRect(X,Y,W,H)}
-async function buildSlide(){const cv=$('slC');if(!cv)return;const c=cv.getContext('2d');c.setTransform(2,0,0,2,0,0);await slFontReady();slDetect(c);
+async function buildSlide(){const cv=$('slC');if(!cv)return;cv.dataset.ready='';try{const c=cv.getContext('2d');c.setTransform(3,0,0,3,0,0);await slFontReady();slDetect(c);
   if(!slBg)slBg=await slImg('icons/slide-bg.jpg');
   if(slBg)c.drawImage(slBg,0,0,1600,900);
   else{c.fillStyle='#ececec';c.fillRect(0,0,1600,900);c.fillStyle='#bfc3c7';c.fillRect(0,0,1600,110);slTxt(c,'MISSION OVERVIEW',800,57,46);
@@ -1082,9 +1081,9 @@ async function buildSlide(){const cv=$('slC');if(!cv)return;const c=cv.getContex
   bx(X,y,W,DB,ND);rows.forEach(([l,val,u],i)=>{const yy=y+8+i*RH+RH/2;slTxt(c,l,X+22,yy,21,{al:'l'});slTxt(c,val?val+(num(val)?' '+u:''):'-',X+W*.37,yy,21,{al:'l'})});y+=DB;
   bx(X,y,W,BB,ND);slTxt(c,'เส้นทางบิน : '+(v('code')||'-'),X+22,y+BB/2,21,{al:'l'});
   [y0+HH,y0+HH+RB,y0+HH+RB+DB].forEach(LN);c.lineWidth=2;c.strokeStyle='#fff';c.strokeRect(X+1,y0+1,W-2,TH-2); // thin white dividers + frame
-  await slMap(c,30,190,770,520)}
+  await slMap(c,30,190,770,520);cv.dataset.ready='1'}catch(e){alert('สร้าง SLIDE ไม่สำเร็จ: '+e.message)}}
 function slName(){const [d,e]=($('sl_code').value||'').split('-').map(s=>s.trim().toUpperCase().replace(/[^A-Z0-9]/g,''));return `MissionOverview_${d||'DEP'}_${e||'DEST'}.png`}
-const slBlob=()=>new Promise((ok,no)=>{try{$('slC').toBlob(b=>b?ok(b):no(new Error('blob')),'image/png')}catch(e){no(e)}});
+const slBlob=()=>new Promise((ok,no)=>{try{if(!$('slC')?.dataset.ready)throw new Error('กรุณารอให้สร้าง SLIDE สำเร็จก่อน');$('slC').toBlob(b=>b?ok(b):no(new Error('blob')),'image/png')}catch(e){no(e)}});
 async function slPng(){try{dlBlob(slName(),await slBlob())}catch(e){alert('บันทึก PNG ไม่ได้: '+e.message)}}
 async function slShare(){try{const f=new File([await slBlob()],slName(),{type:'image/png'});
   if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f]});else{dlBlob(f.name,f);alert('อุปกรณ์นี้แชร์ไฟล์ไม่ได้ จึงบันทึกเป็นไฟล์แทน')}}
@@ -1153,21 +1152,21 @@ async function dfImg(k,D,ttl,fa,cv){if(!window.html2canvas)await loadJS('lib/htm
     .replace('<tr><td style="">CP</td><td style="">STATION</td><td style="">HDG</td>','<tr><td rowspan="2">CP</td><td rowspan="2">STATION</td><td rowspan="2">HDG</td>');
   const co=`<table style="${TS}">${D.rows.map(r=>`<tr>${td(r.lab)}<td class="l">${x(r.name)}</td>${td(dfDM(r.p.lat,'NS'))}${td(dfDM(r.p.lon,'EW'))}${td(mgrs(r.p.lat,r.p.lon))}</tr>`).join('')}
     <tr><td colspan="5" class="l" style="white-space:pre-wrap;tab-size:48px;-moz-tab-size:48px">NOTE :\n${x(note)}</td></tr></table>`;
-  const box=document.createElement('div');box.innerHTML=pg(0,`<img src="${cv.toDataURL('image/jpeg',0.92)}" style="width:100%;display:block;border:1px solid #000">`)
+  const box=document.createElement('div');box.innerHTML=pg(0,`<img src="${cv.toDataURL('image/png')}" style="width:100%;display:block;border:1px solid #000">`)
     +pg(1,cp+`<div style="height:28px"></div><div style="text-align:center;font-weight:bold;text-decoration:underline;margin-bottom:8px">พิกัดสนาม ฮ. และจุดรายงาน</div>`+co);
-  document.body.appendChild(box);
+  document.body.appendChild(box);const C=[];
   try{await Promise.all([...box.querySelectorAll('img')].map(i=>i.decode?i.decode().catch(()=>{}):0));
-    const C=[];for(let i=0;i<2;i++)C.push(await html2canvas($('dfPg'+i),{scale:2.5,useCORS:true,backgroundColor:'#fff',logging:false,onclone:d=>{d.getElementById('dfPg'+i).style.left='0'}}));
+    for(let i=0;i<2;i++)C.push(await html2canvas($('dfPg'+i),{scale:EXPORT_DPI/96,useCORS:true,backgroundColor:'#fff',logging:false,onclone:d=>{d.getElementById('dfPg'+i).style.left='0'}}));
     if(k==='pdf'){const pdf=new jspdf.jsPDF({unit:'mm',format:'a4',orientation:'p',compress:true});
-      C.forEach((c,i)=>{if(i)pdf.addPage();pdf.addImage(c.toDataURL('image/jpeg',0.92),'JPEG',0,0,210,297)});
+      C.forEach((c,i)=>{if(i)pdf.addPage();pdf.addImage(c.toDataURL('image/png'),'PNG',0,0,210,297,undefined,'FAST')});
       return await dfSend([new File([pdf.output('blob')],dfName('pdf'),{type:'application/pdf'})],ttl)}
     const bl=await Promise.all(C.map(c=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('png')),'image/png'))));
     await dfSend(bl.map((b,i)=>new File([b],dfName('-p'+(i+1)+'.png'),{type:'image/png'})),ttl)}
-  finally{box.remove()}}
-async function draftOut(k){const B=[...document.querySelectorAll('#dft .sbt button')];if(B.some(x=>x.disabled))return;dfSave();B.forEach(x=>x.disabled=true);const b=$('df_'+k),bt=b.textContent;b.textContent='กำลังสร้าง…';
+  finally{C.forEach(c=>c.width=c.height=0);box.remove()}}
+async function draftOut(k){const B=[...document.querySelectorAll('#dft .sbt button')];if(B.some(x=>x.disabled))return;dfSave();B.forEach(x=>x.disabled=true);const b=$('df_'+k),bt=b.textContent;let cv;b.textContent='กำลังสร้าง…';
   try{const D=dfData(),ttl=$('df_ttl').value.trim()||'เส้นทางบิน ขบวน ฮ.',fa=dfN($('df_falt').value),TW=10206; // A4, 1.5 cm margins -> 10206 twips text width
     // map image 16:9 = the app's map in แผนที่แผนสมบูรณ์ style (same renderer as SLIDE)
-    const cv=document.createElement('canvas');cv.width=3200;cv.height=1800;const c=cv.getContext('2d');c.setTransform(2,0,0,2,0,0);await slMap(c,0,0,1600,900,'paper');
+    cv=document.createElement('canvas');cv.width=4800;cv.height=2700;const c=cv.getContext('2d');c.setTransform(3,0,0,3,0,0);await slMap(c,0,0,1600,900,'paper');
     if(k!=='docx')return await dfImg(k,D,ttl,fa,cv);
     const png=await new Promise((ok,no)=>cv.toBlob(x=>x?ok(x):no(new Error('png')),'image/png'));
     const TB=[1900,2100,5400,6600,6900];
@@ -1195,7 +1194,7 @@ async function draftOut(k){const B=[...document.querySelectorAll('#dft .sbt butt
     const blob=await z.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}),fn=dfName('docx');
     await dfSend([new File([blob],fn,{type:blob.type})],ttl)}
   catch(e){alert('สร้างไฟล์ไม่ได้: '+e.message)}
-  finally{B.forEach(x=>x.disabled=false);b.textContent=bt}}
+  finally{if(cv)cv.width=cv.height=0;B.forEach(x=>x.disabled=false);b.textContent=bt}}
 // ---- Export Map: tiles of paper at true scale (print / save as PDF) ----
 const PAPER={A4:[210,297],A3:[297,420]},MERC=L.CRS.EPSG3857,M0=2*Math.PI*6378137/256; // m/px at z0, equator
 let pmSrc=null,prShow=false,prMaps=[];const pgGrp=L.layerGroup().addTo(map);
@@ -1249,12 +1248,12 @@ const pvPct=()=>Math.min(400,Math.max(pvMin(),+S.ui.pvp||100));
 function pvLayout(){const st=mEl.style;['width','height','flex','marginRight','marginBottom','transform','transformOrigin'].forEach(k=>st[k]='');
   const w=mEl.offsetWidth,h=mEl.offsetHeight;pvWH=[w,h];if(!pvOn)return;const k=pvPct()/100;
   Object.assign(st,{flex:'none',width:w/k+'px',height:h/k+'px',marginRight:(w-w/k)+'px',marginBottom:(h-h/k)+'px',transform:`scale(${k})`,transformOrigin:'0 0'})}
-map.invalidateSize=function(o){pvLayout();return pvInv(o)};
+map.invalidateSize=function(o){pvLayout();const r=pvInv(o);base?.refresh?.();return r};
 function pvApply(){if(!pvOn)pvEndPinch();mEl.style.setProperty('--pv-ui',String(pvOn?100/pvPct():1));mEl.classList.toggle('paper-view',pvOn);const v=Math.round(pvPct());if($('pvR')){$('pvR').min=pvMin();$('pvR').value=v;if(pvPinch||document.activeElement!==$('pvRn'))$('pvRn').value=v}$('pvB').classList.toggle('pri',pvOn);
   const H=['scrollWheelZoom','doubleClickZoom','touchZoom','boxZoom'],c=map.getCenter(),zc=document.querySelector('.leaflet-control-zoom');
   if(zc)zc.style.display=pvOn?'none':'';H.forEach(n=>map[n]&&map[n][pvOn?'disable':'enable']());
   map.options.zoomSnap=pvOn?0:0.25;map.invalidateSize({pan:false});
-  if(pvOn)map.setView(c,zoomFor(c.lat,prCfg().S),{animate:false});else map.setView(c,Math.round(map.getZoom()*4)/4,{animate:false})}
+  if(pvOn)map.setView(c,zoomFor(c.lat,prCfg().S),{animate:false});else map.setView(c,Math.round(map.getZoom()*4)/4,{animate:false});base?.refresh?.()}
 function pvToggle(){pvOn=!pvOn;if(pvOn&&!prShow){prShow=true;prUpd()}pvApply()}
 function pvSet(v,persist=true){if(!(v>0))return;S.ui.pvp=Math.min(400,Math.max(pvMin(),Math.round(v)));if(persist)save();if(!pvOn)pvOn=true;pvApply()}
 function pvStep(d){const v=pvPct(),L_=[10,25,33,50,67,75,90,100,110,125,150,175,200,250,300,400];pvSet(d>0?(L_.find(x=>x>v)||400):([...L_].reverse().find(x=>x<v)||pvMin()))}
@@ -1280,18 +1279,46 @@ for(const type of ['touchend','touchcancel'])mEl.addEventListener(type,e=>{if(!p
   if(!pvPinch.ids.every(id=>[...e.touches].some(p=>p.identifier===id))){if(pvPinchFrame){cancelAnimationFrame(pvPinchFrame);pvPinchFrame=0;pvPinchUpdate()}pvPinch.ending=true}
 },{passive:false,capture:true});
 $('pvBox').innerHTML=pctIn('pvR',pvPct(),'pvSet(+this.value)',{min:10,max:400,step:5,nmin:10,nmax:400});
-// base-map tile source for print: returns {get(z,x,y)->Promise<img src|null>, max}
+// One raster source/sampler for screen, paper, print, DOC PLAN and SLIDE.
+// Choose source pixels for the actual output density; never request beyond the archive's native levels.
+const EXPORT_DPI=300,CAP_PIXELS=16e6,CAP_SIDE=8192;
+const screenDensity=()=>Math.max(.01,(devicePixelRatio||1)*(pvOn?pvPct()/100:1));
+const pmTileSrc=s=>({native:true,get max(){return s.max},get min(){return s.min||0},
+  get:(z,x,y)=>s.p.getZxy(z,x,y).then(r=>r?.data?URL.createObjectURL(new Blob([r.data],s.mime?{type:s.mime}:undefined)):null)});
 function tileSrc(){const u=$('tileUrl').value;
-  if(/\.pmtiles$/i.test(u)&&pmSrc&&pmSrc.u===u)return {max:pmSrc.max,min:pmSrc.min||0,get:(z,x,y)=>pmSrc.p.getZxy(z,x,y).then(r=>r&&r.data?URL.createObjectURL(new Blob([r.data],pmSrc.mime?{type:pmSrc.mime}:undefined)):null)};
+  if(/\.pmtiles$/i.test(u)&&pmSrc&&pmSrc.u===u)return pmTileSrc(pmSrc);
   const tms=$('tms').checked&&u!==OSM&&u!==SAT;
   return {max:u===OSM?19:u===SAT?18:16,min:0,get:(z,x,y)=>Promise.resolve(L.Util.template(u,{z,x,s:'a',y:tms?(1<<z)-1-y:y}))}}
-// 128-px grid cells filled with 256-px tiles of zoom+1: 2x pixels on paper (~170-190 dpi)
-// Keep blob: URLs alive while tiles are mounted so html2canvas can re-read img.src; revoke only when the tile/map is removed.
-const HiRes=L.GridLayer.extend({createTile(co,done){const img=document.createElement('img');img.alt='';img.crossOrigin='anonymous';
-  const fin=()=>done(null,img);this.options.src.get(co.z+1,co.x,co.y).then(s=>{if(!s){img.style.display='none';return fin()}if(!this._map){if(s.startsWith('blob:'))URL.revokeObjectURL(s);return fin()}if(s.startsWith('blob:'))img._blob=s;img.onload=fin;img.onerror=()=>{img.style.display='none';fin()};img.src=s}).catch(()=>{img.style.display='none';fin()});return img},
-  _removeTile(k){const t=this._tiles[k],u=t&&t.el&&t.el._blob;L.GridLayer.prototype._removeTile.call(this,k);if(u)URL.revokeObjectURL(u)}});
+const rasterDensity=(src,z)=>Math.max(EXPORT_DPI/96,src.native?Math.pow(2,src.max-z):0);
+const HiRes=L.GridLayer.extend({options:{keepBuffer:0,updateWhenIdle:true},
+  _setView(center,z,noPrune,noUpdate){const s=this.options.src,d=typeof this.options.density==='function'?this.options.density():this.options.density||1;
+    const detail=Math.ceil(z+Math.log2(d)-1e-9)-Math.round(z);
+    if(this._detail!==detail){if(this._tiles)this._invalidateAll();this._detail=detail}
+    this.options.tileSize=256/Math.pow(2,detail);this.options.maxNativeZoom=s.max-detail;this.options.minNativeZoom=s.min-detail;
+    L.GridLayer.prototype._setView.call(this,center,z,noPrune,noUpdate)},
+  refresh(){if(this._map)this._setView(this._map.getCenter(),this._map.getZoom());return this},
+  createTile(co,done){const img=document.createElement('img');img.alt='';if(this.options.crossOrigin!==false)img.crossOrigin='anonymous';img._live=true;
+    const fin=e=>{if(!img._live)return;if(e)this._failed=true;done(e||null,img)};
+    this.options.src.get(co.z+this._detail,co.x,co.y).then(s=>{if(!s){img.style.display='none';return fin()}
+      if(!this._map||!img._live){if(s.startsWith('blob:'))URL.revokeObjectURL(s);return}
+      if(s.startsWith('blob:'))img._blob=s;img.onload=()=>fin();img.onerror=()=>{img.style.display='none';fin(new Error('โหลดภาพแผนที่ไม่สำเร็จ'))};img.src=s;
+    }).catch(e=>{img.style.display='none';if(img._live)fin(e)});return img},
+  _removeTile(k){const img=this._tiles[k]?.el;if(img)img._live=false;L.GridLayer.prototype._removeTile.call(this,k);if(img?._blob)URL.revokeObjectURL(img._blob)}});
+function tilesReady(l){return new Promise((ok,no)=>{const finish=()=>{clearTimeout(t);l.off('load',finish);l._failed?no(new Error('โหลดแผนที่ไม่ครบ กรุณาลองอีกครั้ง')):ok()};
+  const t=setTimeout(()=>{l.off('load',finish);no(new Error('โหลดแผนที่นานเกินไป กรุณาลองอีกครั้ง'))},90000);l.on('load',finish);if(!l.isLoading())finish()})}
+// Slice large captures: retain native PMTiles detail without exceeding Safari's per-canvas limit.
+async function captureParts(el,scale,onclone,consume){await document.fonts.ready;const w=el.offsetWidth,h=el.offsetHeight,W=Math.ceil(w*scale),H=Math.ceil(h*scale);
+  const sw=Math.min(W,CAP_SIDE),sh=Math.min(CAP_SIDE,Math.floor(CAP_PIXELS/sw)),parts=[];
+  for(let y=0;y<H;y+=sh)for(let x=0;x<W;x+=sw){const pw=Math.min(sw,W-x),ph=Math.min(sh,H-y);
+    const cv=document.createElement('canvas');cv.width=pw;cv.height=ph;
+    try{await html2canvas(el,{canvas:cv,scale,x:x/scale,y:y/scale,width:pw/scale,height:ph/scale,useCORS:true,backgroundColor:'#fff',logging:false,onclone});
+      if(!cv.width||!cv.height)throw new Error('อุปกรณ์สร้างภาพไม่ได้');
+      const p={x:x/W,y:y/H,w:pw/W,h:ph/H};if(consume)await consume(cv,p);else{p.u=cv.toDataURL('image/png');if(p.u==='data:,')throw new Error('อุปกรณ์สร้างภาพไม่ได้');parts.push(p)}}
+    finally{cv.width=cv.height=0}}
+  return {w:W,h:H,parts}}
+const pageImages=p=>p.parts.map(t=>`<img src="${t.u}" style="position:absolute;left:${t.x*100}%;top:${t.y*100}%;width:${t.w*100}%;height:${t.h*100}%;box-shadow:none">`).join('');
 // build off-screen sheet pages (#prt .pg) and wait for their tiles; returns config or null
-async function buildPages(){const {c,pages,nr,nc}=prPages();if(!pages.length){alert('ยังไม่มีเส้นทาง');return null}
+async function buildPages(onPage){const {c,pages,nr,nc}=prPages();if(!pages.length){alert('ยังไม่มีเส้นทาง');return null}
   if(pages.length>40&&!confirm(pages.length+' แผ่น ใช้เวลาโหลดนาน ต่อหรือไม่?'))return null;
   if(S.ui.airports)await apLoad();
   if(pmSrc&&pmSrc.hdr)await pmSrc.hdr;
@@ -1301,15 +1328,14 @@ async function buildPages(){const {c,pages,nr,nc}=prPages();if(!pages.length){al
   const km=Math.max(1,Math.round(c.S/25000)),nmL=Math.max(1,Math.round(c.S/50000)),barK=km*1e6/c.S,barN=nmL*1852000/c.S; // bar lengths in mm
   const bar=(mm,t)=>`<div class="sb"><i style="width:${mm}mm;display:flex">${[0,1,2,3].map(k=>`<b style="flex:1;background:${k%2?'#fff':'#000'}"></b>`).join('')}</i>${t}</div>`;
   $('pInfo').textContent='กำลังโหลดแผนที่...';
-  await Promise.all(pages.map((p,i)=>{const pg=document.createElement('div');pg.className='pg';pg.style.width=c.pw+'mm';box.appendChild(pg);
+  for(const [i,p] of pages.entries()){const pg=document.createElement('div');pg.className='pg';pg.style.width=c.pw+'mm';box.appendChild(pg);
     const d=pg.appendChild(document.createElement('div'));d.className='pm';d.style.width=c.pw+'mm';d.style.height=c.ph+'mm';
     let md=d;if(c.rot){const D=Math.hypot(c.pw,c.ph)+2;md=d.appendChild(document.createElement('div')); // map turned so the route runs along the sheet
       Object.assign(md.style,{position:'absolute',width:D+'mm',height:D+'mm',left:(c.pw-D)/2+'mm',top:(c.ph-D)/2+'mm',transform:`rotate(${-c.rot}deg)`})}
-    const m=L.map(md,{preferCanvas:true,zoomControl:false,attributionControl:false,zoomSnap:0,fadeAnimation:false,zoomAnimation:false,markerZoomAnimation:false,
+    const m=L.map(md,{preferCanvas:false,zoomControl:false,attributionControl:false,zoomSnap:0,fadeAnimation:false,zoomAnimation:false,markerZoomAnimation:false,
       dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false});
     prMaps.push(m);m.setView(p.center,zoomFor(p.center.lat,c.S),{animate:false});
-    const lay=new HiRes({tileSize:128,src,maxNativeZoom:src.max-1,minNativeZoom:Math.max(0,src.min-1),keepBuffer:0,updateWhenIdle:false});
-    const ok=new Promise(res=>{const t=setTimeout(res,90000);lay.once('load',()=>{clearTimeout(t);res()})}).then(()=>{$('pInfo').textContent=`โหลดแผนที่ ${++done}/${pages.length} แผ่น`});
+    const density=rasterDensity(src,m.getZoom()),lay=new HiRes({src,density});
     lay.addTo(m);if(S.ui.airports)apDraw(L.layerGroup().addTo(m),false);SHEET_R=c.rot||0;try{drawRoutes(L.layerGroup().addTo(m),true)}finally{SHEET_R=0}
     const nb=(r,q)=>r>=0&&r<nr&&q>=0&&q<nc?r*nc+q+1:0,o=c.ov+'mm',el=[],nbs=[];
     const tk='6mm',h=(y,e)=>[`left:0;width:${tk};${y}:${o};border-${e}-width:.5mm`,`right:0;width:${tk};${y}:${o};border-${e}-width:.5mm`],
@@ -1318,25 +1344,25 @@ async function buildPages(){const {c,pages,nr,nc}=prPages();if(!pages.length){al
      .forEach(([r,q,ls,a])=>{const n=nb(r,q);if(n){ls.forEach(x=>el.push(`<div class="ov" style="${x}"></div>`));nbs.push(`${a}${n}`)}});
     d.insertAdjacentHTML('beforeend',el.join(''));
     if(c.ft)pg.insertAdjacentHTML('beforeend',`<div class="inf"><b>แผ่น ${i+1}/${pages.length}</b><span>แถว ${p.r+1} คอลัมน์ ${p.c+1} · 1:${c.S.toLocaleString()} · ${c.paper}</span>${bar(barK,km+' km')}${bar(barN,nmL+' NM')}${nbs.length?`<span class="nb">ต่อ: ${nbs.join(' ')}</span>`:''}</div>`);
-    return ok}));
+    await tilesReady(lay);$('pInfo').textContent=`โหลดแผนที่ ${++done}/${pages.length} แผ่น`;
+    if(onPage){await onPage(pg,i,density);m.remove();prMaps.splice(prMaps.indexOf(m),1);pg.remove()}}
   return {c,n:pages.length}}
 const loadJS=u=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=()=>no(new Error(u));document.head.appendChild(s)});
 // PREVIEW: build + rasterise every sheet once, show them, then save PDF / print from the preview
 let PV=null;
 async function previewPages(mode){try{
   if(!window.jspdf)await loadJS('lib/jspdf.umd.min.js');if(!window.html2canvas)await loadJS('lib/html2canvas.min.js');
-  const r=await buildPages();if(!r)return;const {c}=r,pgs=[...$('prt').querySelectorAll('.pg')],imgs=[];
-  try{for(let i=0;i<pgs.length;i++){$('pInfo').textContent=`สร้างตัวอย่าง แผ่น ${i+1}/${pgs.length}...`;
-      const cv=await html2canvas(pgs[i],{scale:2,useCORS:true,backgroundColor:'#fff',logging:false,
-        onclone:d=>{d.body.classList.add('pdfcap');d.getElementById('prt').style.left='0'}});
-      imgs.push(cv.toDataURL('image/jpeg',0.9));cv.width=cv.height=0}}
+  const imgs=[];let r;
+  try{r=await buildPages(async(pg,i,density)=>{$('pInfo').textContent=`สร้างตัวอย่าง แผ่น ${i+1}...`;
+      imgs.push(await captureParts(pg,density,d=>{d.body.classList.add('pdfcap');d.getElementById('prt').style.left='0'}))})}
   finally{prMaps.forEach(m=>m.remove());prMaps=[];$('prt').innerHTML=''}
+  if(!r)return;const {c}=r;
   PV={c,imgs,na:imgs.map(()=>null)};$('pInfo').textContent=`ตัวอย่าง ${imgs.length} แผ่น`;
   const d=$('pvw')||document.body.appendChild(Object.assign(document.createElement('div'),{id:'pvw'}));
   d.innerHTML=`<div class="pbox"><div class="phd"><b>ตัวอย่างก่อน${mode=='print'?'พิมพ์':'บันทึก PDF'} · ${imgs.length} แผ่น · 1:${c.S.toLocaleString()} · ${c.paper} ${c.land?'แนวนอน':'แนวตั้ง'}</b><button onclick="pvClose()">✕</button></div>
     <div class="pbt"><button class="${mode=='pdf'?'pri':''}" onclick="pvPDF()">บันทึก PDF</button><button class="${mode=='print'?'pri':''}" onclick="pvPrint()">พิมพ์</button><button onclick="pvClose()">ยกเลิก</button></div>
     <div class="nah">ทิศเหนือ: คลิกบนแผ่นเพื่อวาง/ย้ายสัญลักษณ์ · คลิกซ้ำที่เดิมเพื่อลบ · <a href="#" onclick="naAll(1);return false">ใส่ทุกแผ่น</a> · <a href="#" onclick="naAll(0);return false">ลบทั้งหมด</a></div>
-    <div class="pgs">${imgs.map((u,k)=>`<figure><div class="pw" onclick="naClick(event,${k})"><img src="${u}" style="aspect-ratio:${c.pw}/${c.ph+c.ft}"></div><figcaption>แผ่น ${k+1}</figcaption></figure>`).join('')}</div></div>`;
+    <div class="pgs">${imgs.map((p,k)=>`<figure><div class="pw" onclick="naClick(event,${k})" style="aspect-ratio:${c.pw}/${c.ph+c.ft}">${pageImages(p)}</div><figcaption>แผ่น ${k+1}</figcaption></figure>`).join('')}</div></div>`;
   d.style.display='flex'}catch(e){alert('สร้างตัวอย่างไม่สำเร็จ: '+e.message);$('pInfo').textContent='สร้างตัวอย่างไม่สำเร็จ'}}
 // ---- north arrow (สัญลักษณ์ทิศเหนือ): placed per sheet in the preview, turned to true north of a tilted sheet ----
 const NA_MM=36,naSvg=()=>'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-70 -70 140 140" width="200" height="200"><g transform="rotate(${-(PV&&PV.c.rot||0)})">
@@ -1349,18 +1375,20 @@ function naDraw(){const f=[...document.querySelectorAll('#pvw .pw')];if(!PV)retu
 function naClick(e,k){if(!PV)return;const r=e.currentTarget.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,a=PV.na[k],c=PV.c;
   const near=a&&Math.abs(x-a[0])*c.pw<NA_MM/2&&Math.abs(y-a[1])*(c.ph+c.ft)<NA_MM/2;PV.na[k]=near?null:[x,y];naDraw()}
 function naAll(on){if(!PV)return;const c=PV.c;PV.na=PV.imgs.map(()=>on?[1-(NA_MM/2+6)/c.pw,(NA_MM/2+6)/(c.ph+c.ft)]:null);naDraw()}
-// page images with the arrow drawn in (for PDF / print)
-async function naImgs(){const {c,imgs,na}=PV;if(!na.some(Boolean))return imgs;
+// Keep the arrow separate so placing it never re-encodes a map page.
+async function naImage(){
   const ar=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=naSvg()});
-  return Promise.all(imgs.map((u,k)=>!na[k]?u:new Promise(ok=>{const im=new Image();im.onload=()=>{const cv=document.createElement('canvas');cv.width=im.width;cv.height=im.height;
-    const g=cv.getContext('2d');g.drawImage(im,0,0);const w=NA_MM*im.width/c.pw,h=w;g.drawImage(ar,na[k][0]*im.width-w/2,na[k][1]*im.height-h/2,w,h);ok(cv.toDataURL('image/jpeg',0.9))};im.src=u})))}
+  const cv=document.createElement('canvas');cv.width=cv.height=Math.ceil(NA_MM*EXPORT_DPI/25.4);cv.getContext('2d').drawImage(ar,0,0,cv.width,cv.height);
+  const u=cv.toDataURL('image/png');cv.width=cv.height=0;return u}
 function pvClose(){const d=$('pvw');if(d){d.style.display='none';d.innerHTML=''}PV=null;prUpd()}
-async function pvPDF(){if(!PV)return;const {c}=PV,imgs=await naImgs();
+async function pvPDF(){if(!PV)return;const {c,imgs,na}=PV,ar=na.some(Boolean)?await naImage():null;
   const pdf=new jspdf.jsPDF({unit:'mm',format:c.paper.toLowerCase(),orientation:c.land?'l':'p',compress:true});
-  imgs.forEach((u,i)=>{if(i)pdf.addPage();pdf.addImage(u,'JPEG',c.m,c.m,c.pw,c.ph+c.ft,undefined,'FAST')});
+  imgs.forEach((p,i)=>{if(i)pdf.addPage();p.parts.forEach(t=>pdf.addImage(t.u,'PNG',c.m+t.x*c.pw,c.m+t.y*(c.ph+c.ft),t.w*c.pw,t.h*(c.ph+c.ft),undefined,'FAST'));
+    if(na[i])pdf.addImage(ar,'PNG',c.m+na[i][0]*c.pw-NA_MM/2,c.m+na[i][1]*(c.ph+c.ft)-NA_MM/2,NA_MM,NA_MM,undefined,'FAST')});
   pdf.save(`map_1-${Math.round(c.S/1000)}k_${c.paper}_${imgs.length}p.pdf`);$('pInfo').textContent=`บันทึก PDF ${imgs.length} แผ่นแล้ว`}
-async function pvPrint(){if(!PV)return;const {c}=PV,imgs=await naImgs();prMaps.forEach(m=>m.remove());prMaps=[];
-  $('prt').innerHTML=imgs.map(u=>`<div class="pg" style="width:${c.pw}mm"><img src="${u}" style="display:block;width:${c.pw}mm;height:${c.ph+c.ft}mm"></div>`).join('');
+async function pvPrint(){if(!PV)return;const {c,imgs,na}=PV;prMaps.forEach(m=>m.remove());prMaps=[];
+  $('prt').innerHTML=imgs.map((p,i)=>`<div class="pg" style="width:${c.pw}mm;height:${c.ph+c.ft}mm">${pageImages(p)}${na[i]?`<img src="${naSvg()}" style="position:absolute;left:${na[i][0]*c.pw-NA_MM/2}mm;top:${na[i][1]*(c.ph+c.ft)-NA_MM/2}mm;width:${NA_MM}mm;height:${NA_MM}mm">`:''}</div>`).join('');
+  await Promise.all([...$('prt').querySelectorAll('img')].map(i=>i.decode?i.decode():new Promise((ok,no)=>{i.onload=ok;i.onerror=no})));
   $('pInfo').textContent=`พิมพ์ ${imgs.length} แผ่น`;document.body.classList.add('prtmode');setTimeout(()=>window.print(),300)}
 const exportPDF=()=>previewPages('pdf');
 addEventListener('afterprint',()=>{document.body.classList.remove('prtmode');prUpd()});
