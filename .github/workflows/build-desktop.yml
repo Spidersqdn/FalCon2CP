@@ -1,0 +1,86 @@
+name: Build Desktop App (Windows & macOS)
+
+on:
+  push:
+    tags:
+      - 'desktop-v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (e.g. desktop-v1.0.0; leave empty for date tag)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  prepare-tag:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - id: tag
+        run: |
+          if [ -n "${{ inputs.release_tag }}" ]; then
+            echo "tag=${{ inputs.release_tag }}" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=desktop-$(date -u +%Y.%m.%d)" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: prepare-tag
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            script: build:win
+          - os: macos-latest
+            script: build:mac
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install
+
+      - name: Prepare web app, CoWork, maps, and elevation
+        working-directory: desktop
+        run: node scripts/prepare-assets.mjs
+
+      - name: Build lightweight update pack
+        working-directory: desktop
+        run: node scripts/make-update-pack.mjs
+
+      - name: Package Electron app
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run ${{ matrix.script }}
+
+      - name: Upload built installers to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare-tag.outputs.tag }}
+        run: |
+          shopt -s nullglob
+          FILES=(desktop/dist/*.exe desktop/dist/*.zip desktop/dist/*.dmg)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "No release files found in desktop/dist" >&2
+            exit 1
+          fi
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "FalCon2CP Desktop ${TAG}" \
+              --notes "โปรแกรม FalCon2CP Offline Desktop (Windows Portable .zip + Installer .exe / macOS .dmg) พร้อมแผนที่ JOG 250k, TPC 500k, Elevation และข้อมูลสนามบิน CoWork" || true
+          fi
+          gh release upload "$TAG" "${FILES[@]}" --clobber

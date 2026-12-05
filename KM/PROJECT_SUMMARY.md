@@ -144,7 +144,14 @@ Keep separate source positions even when nearby (some are approximate). Airport 
 - `Spidersqdn/DataBase` – hosts maps (`FalCon2CP/`) and shared data (`CoWork/`) on GitHub Pages.
 - `Spidersqdn/AirNavFlow` (formerly `FLIGHT`) – style reference: sidebar, place search, NAVIGATION look.
 
-## 10. Open ideas (not started)
+## 10. Desktop App (Offline Electron)
+- `desktop/`: Electron wrapper sharing root `index.html`/`lib/`/`icons/` (no impact on static Pages site).
+- Local HTTP Range server (`127.0.0.1:41250`) serves bundled `map250k.pmtiles`, `map500k.pmtiles`, `elevation.pmtiles` (`CONFIG.ELEV_URL`), and `CoWork/` for 100% offline use.
+- Custom `.pmtiles` via `IMPORT MAP` (copy into `maps/` or link original path) or dropping files into `maps/`; one-time login persisted per `PASS_HASH`; lightweight `FalCon2CP-update.zip` updates web+CoWork without re-downloading maps.
+- Workflows: `.github/workflows/build-desktop.yml` (manual/tag → Win Portable `.zip` + NSIS `.exe`, macOS `.dmg`), `.github/workflows/build-update-pack.yml` (push `main` → `desktop-update-latest` release).
+
+## 11. Open ideas (not started)
 - A support bot can use USER_GUIDE/FAQ/FEEDBACK/BOT_GUIDE as its knowledge base. Channel, feedback storage and automation are not selected/connected yet.
 - AirNavFlow could read `CoWork/AP.txt` instead of its own airport list (needs AirNavFlow repo change).
-- Optional APK (Capacitor) / .exe (Tauri) wrappers – reuse IMPORT MAP, no map bundling.
+- Optional mobile APK (Capacitor) wrapper.
+

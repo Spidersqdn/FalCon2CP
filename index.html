@@ -227,14 +227,14 @@ function f2cpHash(m){ // SHA-256 hex, pure JS (works on file:// where crypto.sub
  return H.map(v=>(v>>>0).toString(16).padStart(8,'0')).join('')}
 const f2cpPkKey='f2cpPk',f2cpRnd=n=>crypto.getRandomValues(new Uint8Array(n)),f2cpPH=()=>(window.CONFIG||{}).PASS_HASH;
 const f2cpB64=b=>btoa(String.fromCharCode(...new Uint8Array(b))),f2cpUnB64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
-window.f2cpLocked=!!f2cpPH();
-const f2cpProt=u=>window.f2cpLocked&&((window.CONFIG||{}).MAPS||[]).some(m=>m.url===u); // map that needs login
+window.f2cpLocked=!!f2cpPH()&&!(window.DESKTOP&&window.DESKTOP.isUnlocked&&window.DESKTOP.isUnlocked(f2cpPH()));
+const f2cpProt=u=>window.f2cpLocked&&((window.CONFIG||{}).MAPS||[]).some(m=>m.url===u&&m.protected!==false); // map that needs login
 function f2cpPk(){try{const o=JSON.parse(localStorage.getItem(f2cpPkKey));return o&&o.h===f2cpPH()?o:null}catch(e){return null}} // password change = register again
 function f2cpOpen(){const l=document.getElementById('lock');if(!l)return;l.classList.add('on');document.getElementById('lockErr').textContent='';
  if(f2cpPk()&&window.PublicKeyCredential)f2cpBio();else setTimeout(()=>document.getElementById('lockPw').focus(),50)}
 function f2cpClose(){const l=document.getElementById('lock');if(l)l.classList.remove('on')}
 function f2cpUnlock(){const l=document.getElementById('lock');if(!l)return;setTimeout(()=>l.remove(),0); // removing the submitted form lets Safari offer "Save Password"
- window.f2cpLocked=false;if(typeof f2cpMaps=='function')f2cpMaps()}
+ window.f2cpLocked=false;try{window.DESKTOP&&window.DESKTOP.setUnlocked&&window.DESKTOP.setUnlocked(f2cpPH())}catch(e){}if(typeof f2cpMaps=='function')f2cpMaps()}
 function f2cpLogin(){const pw=document.getElementById('lockPw');if(!document.getElementById('lock'))return;
  if(!pw.value&&f2cpPk())return f2cpBio(); // empty password + passkey: the one button starts Face ID / fingerprint
  if(f2cpHash(pw.value)!==f2cpPH()){document.getElementById('lockErr').textContent='รหัสผ่านไม่ถูกต้อง';pw.select();return}
@@ -267,11 +267,16 @@ try{localStorage.removeItem('f2cpAuth')}catch(e){} // old builds remembered the 
   <select id="mapSel" style="width:100%" onchange="pickMap(this.value)"></select>
   <label><input type="checkbox" id="offl" checked onchange="save()"> เก็บแผนที่ที่เปิดดูไว้ใช้ offline</label>
   <div class="row" style="gap:6px;margin:4px 0"><button class="pri" id="mapLogin" onclick="f2cpOpen()" title="เข้าสู่ระบบเพื่อเปิดแผนที่ JOG 1:250,000 และ TPC 1:500,000">🔑 LOGIN</button><button class="pri" onclick="lmPick()">📁 IMPORT MAP</button><button id="lmDel" onclick="lmDel()" style="display:none;flex:0 0 auto" title="ลบแผนที่นี้ออกจากเครื่อง">ลบ</button></div>
+  <div class="row" id="deskMapBar" style="display:none;gap:6px;margin:4px 0"><button onclick="deskOpenMaps()" title="เปิดโฟลเดอร์ maps เพื่อวางไฟล์ .pmtiles โดยตรง">📂 โฟลเดอร์ maps</button><button onclick="deskRefreshMaps()" style="flex:0 0 auto" title="สแกนไฟล์แผนที่ในโฟลเดอร์ใหม่">🔄 สแกนใหม่</button></div>
   <input type="file" id="lmIn" accept=".pmtiles" multiple style="display:none" onchange="lmAdd(this.files);this.value=''">
   <div class="sm" id="lmInfo"></div>
   <div class="sm" id="cacheInfo">-</div>
-  <div class="row" style="gap:6px;margin:4px 0"><button onclick="clearCache()" style="flex:0 0 auto" title="ลบแผนที่และ Elevation ที่เก็บไว้ในเครื่อง">ล้าง cache</button><select id="elvZ" style="flex:1;min-width:0" title="ความละเอียด Elevation"><option value="11">ปกติ ~190MB</option><option value="12">ละเอียด ~750MB</option></select><button id="elvB" onclick="elvDl()" style="flex:0 0 auto" title="โหลด Elevation ทั้งพื้นที่แผนที่ไว้ใช้ offline (กดอีกครั้งโหลดต่อส่วนที่ขาด)">⛰ โหลด Elevation</button></div>
+  <div class="row" id="webElvRow" style="gap:6px;margin:4px 0"><button onclick="clearCache()" style="flex:0 0 auto" title="ลบแผนที่และ Elevation ที่เก็บไว้ในเครื่อง">ล้าง cache</button><select id="elvZ" style="flex:1;min-width:0" title="ความละเอียด Elevation"><option value="11">ปกติ ~190MB</option><option value="12">ละเอียด ~750MB</option></select><button id="elvB" onclick="elvDl()" style="flex:0 0 auto" title="โหลด Elevation ทั้งพื้นที่แผนที่ไว้ใช้ offline (กดอีกครั้งโหลดต่อส่วนที่ขาด)">⛰ โหลด Elevation</button></div>
   <div class="sm" id="elvInfo"></div>
+  <div id="deskUpdBox" style="display:none;margin-top:6px;padding-top:6px;border-top:1px solid #34373c">
+   <div class="row" style="gap:6px;margin:4px 0"><button onclick="deskUpdateOnline()" title="ดาวน์โหลดอัปเดตเฉพาะตัวแอปและข้อมูลสนามบิน (ไม่ต้องโหลดแผนที่ 410 MB ใหม่)">🌐 อัปเดตแอป/CoWork</button><button onclick="deskUpdateZip()" style="flex:0 0 auto" title="นำเข้าไฟล์ FalCon2CP-update.zip จากแฟลชไดรฟ์">📦 จากไฟล์ .zip</button></div>
+   <div class="sm" id="deskUpdInfo"></div>
+  </div>
   <details><summary class="sm">ขั้นสูง: URL แผนที่เอง</summary>
    <input id="tileUrl" style="width:100%" value="map.pmtiles" placeholder="map.pmtiles หรือ tiles/{z}/{x}/{y}.png">
    <label><input type="checkbox" id="tms"> TMS (gdal2tiles ไม่ได้ใส่ --xyz)</label>
@@ -364,11 +369,30 @@ const lmOpen=()=>lmDB||(lmDB=new Promise((ok,no)=>{const r=indexedDB.open('falco
 const lmTx=(m,f)=>lmOpen().then(db=>new Promise((ok,no)=>{const t=db.transaction('maps',m),q=f(t.objectStore('maps'));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)}));
 const lmKey=n=>'local:'+n,lmName=u=>u.slice(6);
 const lmNames=()=>[...new Set([...Object.keys(LM),...Object.keys(LH)])].sort();
+function deskMapItem(u){return ((window.CONFIG&&CONFIG.MAPS)||[]).find(m=>m.url===u)}
+function lmCanDel(u){return u.startsWith('local:')||!!(window.DESKTOP&&deskMapItem(u)?.deletable)}
 function lmOpts(){const sel=$('mapSel');[...sel.options].filter(o=>o.value.startsWith('local:')).forEach(o=>o.remove());
   const at=[...sel.options].findIndex(o=>o.value==='osm');
   lmNames().forEach(n=>sel.add(new Option('📁 '+n.replace(/\.pmtiles$/i,'')+' (ในเครื่อง)',lmKey(n)),at<0?null:sel.options[at]));
-  const u=$('tileUrl').value;if([...sel.options].some(o=>o.value===u))sel.value=u;$('lmDel').style.display=u.startsWith('local:')?'':'none'}
-async function lmInit(){if(!window.showOpenFilePicker)$('lmInfo').textContent='แผนที่ที่เปิดจะเก็บไว้ในเครื่อง 1 ชุด ใช้ได้โดยไม่ต้องมีเน็ต';try{const ks=await lmTx('readonly',s=>s.getAllKeys());
+  const u=$('tileUrl').value;if([...sel.options].some(o=>o.value===u))sel.value=u;$('lmDel').style.display=lmCanDel(u)?'':'none'}
+async function deskMapsSync(selectUrl){if(!window.DESKTOP?.getMaps)return;
+  const list=await window.DESKTOP.getMaps();window.CONFIG=window.CONFIG||{};window.CONFIG.MAPS=list;
+  const sel=$('mapSel'),cur=selectUrl||$('tileUrl').value;sel.innerHTML='';
+  list.filter(m=>!window.f2cpLocked||m.protected===false).forEach(m=>sel.add(new Option(m.name,m.url)));
+  sel.add(new Option('OpenStreetMap (offline cache)','osm'));sel.add(new Option('ภาพดาวเทียม (Esri)','sat'));sel.add(new Option('-- URL เอง --',''));
+  const target=selectUrl&&list.some(m=>m.url===selectUrl)?selectUrl:cur===OSM?'osm':cur===SAT?'sat':[...sel.options].some(o=>o.value===cur)?cur:(sel.options[0]?.value||'osm');
+  sel.value=target;if(selectUrl||target!==cur)pickMap(target);else $('lmDel').style.display=lmCanDel($('tileUrl').value)?'':'none'}
+async function deskOpenMaps(){if(window.DESKTOP?.openMapsFolder)await window.DESKTOP.openMapsFolder()}
+async function deskRefreshMaps(){if(!window.DESKTOP?.getMaps)return;await deskMapsSync();$('lmInfo').textContent=`สแกนแผนที่แล้ว (${(window.CONFIG?.MAPS||[]).length} ชุด)`}
+async function deskUpdateOnline(){if(!window.DESKTOP?.checkOnlineUpdate)return;$('deskUpdInfo').textContent='กำลังตรวจสอบและดาวน์โหลดอัปเดต…';
+  try{const r=await window.DESKTOP.checkOnlineUpdate();$('deskUpdInfo').textContent=r.message||'เสร็จสิ้น';if(r.updated)setTimeout(()=>location.reload(),800)}catch(e){$('deskUpdInfo').textContent='อัปเดตไม่สำเร็จ: '+(e.message||e)}}
+async function deskUpdateZip(){if(!window.DESKTOP?.importUpdateZip)return;$('deskUpdInfo').textContent='กำลังนำเข้าไฟล์อัปเดต…';
+  try{const r=await window.DESKTOP.importUpdateZip();if(r.canceled){$('deskUpdInfo').textContent='';return}$('deskUpdInfo').textContent=r.message||'เสร็จสิ้น';if(r.updated)setTimeout(()=>location.reload(),800)}catch(e){$('deskUpdInfo').textContent='นำเข้าไม่สำเร็จ: '+(e.message||e)}}
+async function lmInit(){if(window.DESKTOP){$('deskMapBar').style.display='flex';$('deskUpdBox').style.display='block';
+    if(window.CONFIG?.ELEV_URL){$('webElvRow').style.display='none';$('elvInfo').textContent='⛰ ข้อมูลความสูงภูมิประเทศ (Elevation) ฝังพร้อมใช้ offline แล้ว'}
+    window.DESKTOP.getAppInfo?.().then(i=>{if(i)$('deskUpdInfo').textContent=`เวอร์ชัน ${i.appVersion}${i.webVersion?' · ข้อมูล '+i.webVersion:''}`}).catch(()=>{});
+    $('lmDel').style.display=lmCanDel($('tileUrl').value)?'':'none';return}
+  if(!window.showOpenFilePicker)$('lmInfo').textContent='แผนที่ที่เปิดจะเก็บไว้ในเครื่อง 1 ชุด ใช้ได้โดยไม่ต้องมีเน็ต';try{const ks=await lmTx('readonly',s=>s.getAllKeys());
     for(const k of ks){const r=await lmTx('readonly',s=>s.get(k));
       if(r&&r.kind==='file'&&r.getFile){LH[k]=r;try{if(await r.queryPermission({mode:'read'})==='granted')LM[k]=await r.getFile()}catch(e){}}else LM[k]=r}}catch(e){}
   lmOpts();const u=$('tileUrl').value;if(u.startsWith('local:')){if(!LM[lmName(u)]&&LH[lmName(u)])lmAsk(lmName(u));setBase()}}
@@ -376,7 +400,9 @@ async function lmInit(){if(!window.showOpenFilePicker)$('lmInfo').textContent='�
 function lmAsk(n){$('lmInfo').innerHTML=`แผนที่ ${esc(n)} ต้องอนุญาตให้อ่านไฟล์ <button style="width:auto;margin:0 0 0 6px;padding:2px 10px" onclick="lmGrant('${esc(n).replace(/'/g,"\\'")}')">อนุญาต</button>`}
 async function lmGrant(n){const h=LH[n];if(!h)return;try{if(await h.requestPermission({mode:'read'})!=='granted')return;LM[n]=await h.getFile()}catch(e){$('lmInfo').textContent='เปิดไฟล์ไม่ได้ (ไฟล์อาจถูกย้ายหรือลบ) กด IMPORT MAP ใหม่';return}
   $('lmInfo').textContent=`เปิด ${n} แล้ว`;if($('tileUrl').value===lmKey(n))setBase()}
-async function lmPick(){if(!window.showOpenFilePicker)return $('lmIn').click();
+async function lmPick(){if(window.DESKTOP?.importMap){const r=await window.DESKTOP.importMap();if(!r||r.canceled)return;
+    $('lmInfo').textContent=r.message||`เพิ่มแผนที่แล้ว ${r.added.length} ชุด`;await deskMapsSync(r.added?.[0]?.url);return}
+  if(!window.showOpenFilePicker)return $('lmIn').click();
   let hs;try{hs=await showOpenFilePicker({multiple:true,types:[{description:'PMTiles',accept:{'application/octet-stream':['.pmtiles']}}]})}catch(e){return} // cancelled
   const fs=[];for(const h of hs){const f=await h.getFile();if(!/\.pmtiles$/i.test(f.name))continue;LM[f.name]=f;LH[f.name]=h;fs.push(f);
     try{await lmTx('readwrite',s=>s.put(h,f.name))}catch(e){}} // replaces any old full copy of the same map
@@ -389,7 +415,10 @@ async function lmAdd(files){files=[...files].filter(f=>/\.pmtiles$/i.test(f.name
     try{await lmTx('readwrite',s=>s.put(f,f.name));LM[f.name]=(await lmTx('readonly',s=>s.get(f.name)))||f}catch(e){ok=false}} // use the stored copy from now on, so the picker's temporary copy is not kept open (Safari/iOS)
   $('lmInfo').textContent=ok?`บันทึกแล้ว ${files.map(f=>f.name).join(', ')} · ใช้ได้โดยไม่ต้องมีเน็ต`:'พื้นที่เครื่องไม่พอ: ใช้ได้เฉพาะรอบนี้ ปิดแอปแล้วต้องเปิดไฟล์ใหม่';
   lmOpts();pickMap(lmKey(files[0].name));$('mapSel').value=lmKey(files[0].name)}
-async function lmDel(){const u=$('tileUrl').value;if(!u.startsWith('local:'))return;const n=lmName(u);if(!confirm(`ลบแผนที่ ${n} ออกจากรายการ? (ไฟล์ต้นฉบับในเครื่องไม่ถูกลบ)`))return;
+async function lmDel(){const u=$('tileUrl').value;
+  if(window.DESKTOP?.deleteMap&&deskMapItem(u)?.deletable){const r=await window.DESKTOP.deleteMap(u);if(!r||r.canceled)return;
+    $('lmInfo').textContent=r.message||'ลบแผนที่แล้ว';await deskMapsSync();return}
+  if(!u.startsWith('local:'))return;const n=lmName(u);if(!confirm(`ลบแผนที่ ${n} ออกจากรายการ? (ไฟล์ต้นฉบับในเครื่องไม่ถูกลบ)`))return;
   delete LM[n];delete LH[n];try{await lmTx('readwrite',s=>s.delete(n))}catch(e){}
   const first=$('mapSel').options[0];pickMap(first?first.value:'osm');lmOpts();$('lmInfo').textContent=`ลบ ${n} แล้ว`}
 function pmLayer(u){const f=u.startsWith('local:')&&LM[lmName(u)];
@@ -399,7 +428,7 @@ function pmLayer(u){const f=u.startsWith('local:')&&LM[lmName(u)];
     if(base===l)map.setMinZoom(Math.max(MINZ,(h.minZoom||0)-1)); // zooming out far below the map's own levels loads thousands of scaled tiles -> iPhone runs out of memory
     l.refresh().redraw()}).catch(()=>{});return l;}
 function pickMap(v){if(v&&v.startsWith('local:')&&!LM[lmName(v)]&&LH[lmName(v)]){const n=lmName(v);LH[n].requestPermission({mode:'read'}).then(r=>r==='granted'&&LH[n].getFile()).then(f=>{if(f){LM[n]=f;$('lmInfo').textContent=`เปิด ${n} แล้ว`;if($('tileUrl').value===v)setBase()}else lmAsk(n)}).catch(()=>lmAsk(n))}
-  if(/500k/i.test(v))$('pS').value='500000';else if(/250k/i.test(v))$('pS').value='250000';if(v==='osm'){$('tileUrl').value=OSM}else if(v==='sat'){$('tileUrl').value=SAT}else if(v)$('tileUrl').value=v;setBase();$('lmDel').style.display=$('tileUrl').value.startsWith('local:')?'':'none'}
+  if(/500k/i.test(v))$('pS').value='500000';else if(/250k/i.test(v))$('pS').value='250000';if(v==='osm'){$('tileUrl').value=OSM}else if(v==='sat'){$('tileUrl').value=SAT}else if(v)$('tileUrl').value=v;setBase();$('lmDel').style.display=lmCanDel($('tileUrl').value)?'':'none'}
 const MINZ=3;
 function setBase(){ if(base)map.removeLayer(base);base=null;if(f2cpProt($('tileUrl').value)){$('tileUrl').value=OSM;$('mapSel').value='osm'} // JOG/TPC need login
   const u=$('tileUrl').value;map.setMinZoom(MINZ);
@@ -539,12 +568,18 @@ function draw(){syncLock();fixTypes();syncEnds();grp.clearLayers();const r=drawR
 const ELV={},ELP={},DEM={};const ekey=(a,b)=>[LA(a),LO(a),LA(b),LO(b)].join(',');
 function autoAlt(a,b){const f=b&&ELV[ekey(a,b)];return f==null?null:String(Math.ceil(f/100)*100+500)}
 function legAlt(a,b,o){return has(o.alt)?o.alt:autoAlt(a,b)??a.alt}
-function demTile(z,x,y){const k=z+'/'+x+'/'+y;return DEM[k]||(DEM[k]=fetch('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+k+'.png').then(r=>{if(!r.ok)throw 0;return r.blob()}).then(createImageBitmap)
-  .then(bm=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');g.drawImage(bm,0,0);return g.getImageData(0,0,256,256).data}).catch(()=>{delete DEM[k];return null}))}
+const elevPM=(window.CONFIG&&CONFIG.ELEV_URL&&window.pmtiles)?new pmtiles.PMTiles(CONFIG.ELEV_URL):null;
+let elevMaxZ=10;const elevHdr=elevPM?elevPM.getHeader().then(h=>{if(h&&h.maxZoom)elevMaxZ=h.maxZoom}).catch(()=>{}):Promise.resolve();
+function demDecode(blob){return createImageBitmap(blob).then(bm=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');g.drawImage(bm,0,0);return g.getImageData(0,0,256,256).data})}
+function demTile(z,x,y){const k=z+'/'+x+'/'+y;return DEM[k]||(DEM[k]=(async()=>{
+  if(elevPM){try{await elevHdr;if(z<=elevMaxZ){const r=await elevPM.getZxy(z,x,y);if(r&&r.data)return await demDecode(new Blob([r.data],{type:'image/png'}))}}catch(e){}}
+  const r=await fetch('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+k+'.png');if(!r.ok)throw 0;return await demDecode(await r.blob());
+})().catch(()=>{delete DEM[k];return null}))}
 const PROF={},DEMX={};
 async function legMaxFt(a,b){const z=12,n=2**z,m=Math.max(2,Math.ceil(legCalc(a,b).nm*1852/60));let mx=-1e9,ok=0;const pr=[],bin=Math.max(1,Math.round(m/200));let bm=-1e9;
+  if(elevPM)await elevHdr;const zs=elevPM?[...new Set([Math.min(z,elevMaxZ),11,10].filter(v=>v<=elevMaxZ))]:[z,11,10];
   for(let j=0;j<=m;j++){const la=LA(a)+(LA(b)-LA(a))*j/m,lo=LO(a)+(LO(b)-LO(a))*j/m,r=la*Math.PI/180;
-    let d=null,fx,fy,tx,ty;for(const zz of [z,11,10]){const nn=2**zz;fx=(lo+180)/360*nn;fy=(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*nn;tx=Math.floor(fx);ty=Math.floor(fy);
+    let d=null,fx,fy,tx,ty;for(const zz of zs){const nn=2**zz;fx=(lo+180)/360*nn;fy=(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*nn;tx=Math.floor(fx);ty=Math.floor(fy);
       const k=zz+'/'+tx+'/'+ty;if(DEMX[k]>Date.now())continue;d=await demTile(zz,tx,ty);if(d)break;DEMX[k]=Date.now()+60000} // missing tile (offline): try a coarser zoom, skip it for 60 s
     if(!d)continue;const i=(Math.floor((fy-ty)*256)*256+Math.floor((fx-tx)*256))*4;
     const e=d[i]*256+d[i+1]+d[i+2]/256-32768;mx=Math.max(mx,e);bm=Math.max(bm,e);ok=1;if(j%bin===0||j===m){pr.push(Math.max(0,bm)*3.28084);bm=-1e9}}
@@ -947,7 +982,7 @@ if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostnam
 // ---- new version check: a home-screen app resumes without reloading, so ask the server on start/resume ----
 // compares the ETag of index.html; when it changed, reload right away if the app was in the background, else show a tap-to-update bar
 let swReg=null,verTag=null,verAt=0;
-async function verCheck(resume){if(!navigator.onLine||Date.now()-verAt<60000)return;verAt=Date.now();swReg?.update().catch(()=>{});
+async function verCheck(resume){if(window.DESKTOP||!navigator.onLine||Date.now()-verAt<60000)return;verAt=Date.now();swReg?.update().catch(()=>{});
   try{const r=await fetch('index.html',{method:'HEAD',cache:'no-store'});const t=r.ok&&(r.headers.get('etag')||r.headers.get('last-modified'));if(!t)return;
     if(verTag===null){verTag=t;return}if(t===verTag)return;
     if(resume&&$('edp').style.display!=='block')return location.reload();$('upd').style.display='block'}catch(e){}}
@@ -1406,16 +1441,18 @@ if(S.pr){$('pS').value=S.pr.S;$('pF').value=S.pr.F||100;$('pP').value=S.pr.P;$('
 pmSet(S.ui.prAll);
 $('offl').checked=S.ui.off;
 if(!S.pts.length&&!localStorage.getItem('routeS'))S.pts=[{type:'PZ',name:'ท่าอากาศยานร้อยเอ็ด',lat:16.1168,lon:103.7741,alt:'1100'},{type:'CP2',name:'สนาม ฮ. พล.ร.6',lat:16.105,lon:103.545,alt:'1100'},{type:'LZ',name:'สนาม ฮ. รร.สารคามพิทยาคม',lat:16.184,lon:103.3,alt:''}];
+if(window.DESKTOP&&/^http:\/\/127\.0\.0\.1:\d+\/maps\//.test($('tileUrl').value))$('tileUrl').value=$('tileUrl').value.replace(/^http:\/\/127\.0\.0\.1:\d+/,location.origin);
 if(qp||!S.cfg||!/^(https?|local):/.test($('tileUrl').value))$('tileUrl').value=qm||$('tileUrl').value;
 const f2cpWant=((window.CONFIG&&CONFIG.MAPS)||[]).some(m=>m.url===$('tileUrl').value)?$('tileUrl').value:null; // JOG/TPC chosen last time: reopen after login
 if(f2cpProt($('tileUrl').value))$('tileUrl').value=OSM; // not logged in: start on OSM
-[...(window.f2cpLocked?[]:(window.CONFIG&&CONFIG.MAPS||[])),{name:'OpenStreetMap (offline cache)',url:'osm'},{name:'ภาพดาวเทียม (Esri)',url:'sat'}].forEach(m=>$('mapSel').add(new Option(m.name,m.url)));
+[...((window.CONFIG&&CONFIG.MAPS)||[]).filter(m=>!window.f2cpLocked||m.protected===false),{name:'OpenStreetMap (offline cache)',url:'osm'},{name:'ภาพดาวเทียม (Esri)',url:'sat'}].forEach(m=>$('mapSel').add(new Option(m.name,m.url)));
 if(!window.f2cpLocked||!f2cpPH())$('mapLogin').remove();
 function f2cpMaps(){const M=(window.CONFIG&&CONFIG.MAPS)||[];if(!M.length)return;$('mapLogin')?.remove(); // after login: add JOG / TPC and open one
   M.slice().reverse().forEach(m=>{if(![...$('mapSel').options].some(o=>o.value===m.url))$('mapSel').add(new Option(m.name,m.url),0)});
   const u=f2cpWant||M[0].url;$('mapSel').value=u;pickMap(u)}
 $('mapSel').add(new Option('-- URL เอง --',''));$('mapSel').value=$('tileUrl').value===OSM?'osm':$('tileUrl').value===SAT?'sat':$('tileUrl').value;
 globSizes();setMode(S.ui.mode);routeBtns();setStyle(S.ui.style);setBase();togTxt();if(S.pts.length)map.fitBounds(S.pts.map(p=>[p.lat,p.lon]),{padding:innerWidth<700?[30,30]:[120,120]});else map.setView([16.1168,103.7741],9);cacheInfo();lmInit();setAirports(S.ui.airports);
+if(window.DESKTOP&&window.f2cpLocked&&f2cpPH())setTimeout(()=>f2cpOpen(),150);
 // iOS Home Screen app: 100%/100vh leave a gap at the bottom (short by the status bar) -> size the app to the real screen (as AirNavFlow)
 (function(){const st=navigator.standalone===true||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
   function fit(){let h=innerHeight;if(st&&window.screen){const pt=innerHeight>=innerWidth,sh=pt?Math.max(screen.width,screen.height):Math.min(screen.width,screen.height);if(Math.abs(sh-h)<=120)h=Math.max(h,sh)}

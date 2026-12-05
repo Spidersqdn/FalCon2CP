@@ -2,3 +2,7 @@
 *.mbtiles
 tiles/
 *.vrt
+desktop/node_modules/
+desktop/dist/
+desktop/resources/
+
