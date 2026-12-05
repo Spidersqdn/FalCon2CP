@@ -1,0 +1,87 @@
+{
+  "name": "falcon2cp-desktop",
+  "version": "1.0.0",
+  "description": "FalCon2CP Offline Desktop App (Windows & macOS)",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "prepare-assets": "node scripts/prepare-assets.mjs",
+    "prepare-assets:web": "node scripts/prepare-assets.mjs --web-only",
+    "update-pack": "node scripts/make-update-pack.mjs",
+    "start": "electron .",
+    "build:win": "electron-builder --win",
+    "build:mac": "electron-builder --mac"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.spidersqdn.falcon2cp",
+    "productName": "FalCon2CP",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/app-web",
+        "to": "app-web"
+      },
+      {
+        "from": "resources/maps",
+        "to": "maps"
+      },
+      {
+        "from": "resources/data",
+        "to": "data"
+      },
+      {
+        "from": "resources/cowork",
+        "to": "cowork"
+      }
+    ],
+    "win": {
+      "icon": "../icon-512.png",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "FalCon2CP"
+    },
+    "mac": {
+      "icon": "../icon-512.png",
+      "category": "public.app-category.navigation",
+      "identity": null,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["universal"]
+        }
+      ]
+    },
+    "dmg": {
+      "sign": false
+    }
+  }
+}

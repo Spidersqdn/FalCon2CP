@@ -1,0 +1,51 @@
+name: Build Desktop Update Pack
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'config.js'
+      - 'lib/**'
+      - 'icons/**'
+      - 'desktop/scripts/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install pack dependencies (no Electron binary)
+        working-directory: desktop
+        run: npm install --omit=dev
+
+      - name: Prepare web app and CoWork assets
+        working-directory: desktop
+        run: node scripts/prepare-assets.mjs --web-only --force
+
+      - name: Build FalCon2CP-update.zip
+        working-directory: desktop
+        run: node scripts/make-update-pack.mjs
+
+      - name: Publish to desktop-update-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="desktop-update-latest"
+          FILE="desktop/dist/FalCon2CP-update.zip"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" "$FILE" \
+              --title "FalCon2CP Desktop Update Pack (Latest)" \
+              --notes "แพ็กเกจอัปเดตเฉพาะตัวแอปและข้อมูลสนามบิน (CoWork) สำหรับ FalCon2CP Desktop — ไม่ต้องโหลดแผนที่ 410 MB ใหม่"
+          else
+            gh release upload "$TAG" "$FILE" --clobber
+          fi
