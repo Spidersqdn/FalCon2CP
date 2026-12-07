@@ -6,7 +6,7 @@ Last updated: 2026-12-02 (shared native raster sampling and lossless map exports
 Web app for helicopter mission route maps on FalconView (CADRG/RPF) charts, styled like **AirNavFlow**
 (owner's other app, repo `Spidersqdn/AirNavFlow`). User draws a route **PZ → CPs → LZ**; the app draws
 leg boxes (HDG / NM / time / ALT) and **TOTAL / ACTUAL / REMAIN** tables, prints true-scale maps,
-exports KML/KMZ/GPX/CSV, a 2-page draft plan (**DOC PLAN**: Word/PDF/PNG) and a 16:9 "Mission Overview" **SLIDE** PNG.
+exports KML/KMZ/GPX/CSV, an 8-page draft plan (**DOC PLAN**: Word/PDF/PNG with preview) and a 16:9 "Mission Overview" **SLIDE** PNG.
 
 - Live: https://spidersqdn.github.io/FalCon2CP/ (GitHub Pages, branch `main`, root folder, auto deploy ~1 min)
 - Pure static site: no build step, no npm, no backend. Data lives in the browser (localStorage / IndexedDB).
@@ -49,7 +49,7 @@ README.md             user guide (Thai)
 | Coords / Radial-DME | `ddm`, `parseCoord`, `mgrs`, `mgrsLL`, `setLL`, `llSet`, `rdUi`, `rdFill`, `rdShow`, `rdSet` |
 | Place search / airports | `cwGet`, `cwDeg`, `apLoad`, `apDraw`, `setAirports`, `plLoad`, `plFind`, `srList`, `srGo`, `srPopup`, `srShow`, `srAdd` |
 | Import / export | `importFile`, `parseCSV`, `parseXML`, `setPts`, `expAs`, `routesOut`, `exportKML`, `exportCSV` |
-| DOC PLAN / SLIDE | `openDraft`, `draftOut`, `dfData`, `dfAps`, `dfImg` (`draftF`); `openSlide`, `slMap`, `buildSlide`, `slPng`, `slShare` (`slideF`) |
+| DOC PLAN / SLIDE | `openDraft`, `draftOut`, `dfPlanDefs`, `dfWithRev`, `dfData`, `dfAps`, `dfCapturePair`, `dfBuildDocx`, `dfOpenPreview`, `dfSavePreview` (`draftF`); `openSlide`, `slMap`, `buildSlide`, `slPng`, `slShare` (`slideF`) |
 | Export Map / Paper view | `prCfg`, `prRot`, `prPages`, `prUpd`, `buildPages`, `previewPages`, `naClick`, `naImage`, `pv*`, `pvPDF`, `pvPrint` |
 | Raster quality | `HiRes`, `pmTileSrc`, `tileSrc`, `screenDensity`, `rasterDensity`, `tilesReady`, `captureParts`, `pageImages` |
 | PWA update / cache | `verCheck` (HEAD index.html, compare ETag; `#upd` bar), `cacheInfo`, `clearCache`, `elvDl` |
@@ -87,7 +87,7 @@ README.md             user guide (Thai)
 - Export Map uses the highest native PMTiles level and at least 300 DPI for page captures. `captureParts` splits pages into PNG parts below 16M pixels / 8192 px per canvas; pages load and capture sequentially. Preview, PDF and print reuse those parts; north arrows are separate overlays. Tile failures/timeouts stop export instead of saving incomplete pages.
 - DOC PLAN maps and SLIDE PNGs are 4800×2700; DOC PLAN PDF/PNG pages use 300 DPI and lossless PNG. Their fitted map panels use native source tiles, then resample to the final panel dimensions (a fitted overview cannot preserve every source pixel). Off-screen routes use SVG for sharp high-resolution captures.
 - Export Map: true scale (1:50k–1:1M), A4/A3, draggable sheets, **ตามแนวเส้นทางบิน** (route-aligned tilted sheets following the shown route), preview dialog with clickable **North arrow** per sheet (`naClick`/`naImgs`), **บันทึก PDF** and **พิมพ์** (sidebar Print button removed).
-- **DOC PLAN**: 2-page A4 draft flight plan (Word `.docx` / PDF / PNG; iOS Share Sheet files-only). Chooses primary or alternate route; p.1 map uses paper-view scale & current style; p.2 has CP/HDG/DIST/TIME/ALT table, DDM/MGRS coordinates and auto NOTE (PZ/LZ freqs from `AD.txt`, `RADAR OSCAR CONTROL`, or `DIAMOND UHF 236.000`).
+- **DOC PLAN**: 8-page A4 draft flight plan (4 pages if no alternate route) in Word `.docx` / PDF / PNG (iOS Share Sheet files-only), covering outbound primary (map + table), outbound alternate (map + table), return primary (map + table), and return alternate (map + table). Shows a preview modal (`#dfp`) of all pages before saving; maps use paper-view scale & current style; tables have CP/HDG/DIST/TIME/ALT, DDM/MGRS coordinates and auto NOTE (PZ/LZ freqs from `AD.txt`, `RADAR OSCAR CONTROL`, or `DIAMOND UHF 236.000`).
 - **SLIDE**: 16:9 Mission Overview PNG (map rendered in `cp` style matching shown primary/alternate routes + table template following the shown route, or primary route if both are shown).
 - PWA install, offline cache of viewed areas (`sw.js` `app-v16` persists offline toggle), auto update, iOS full-screen `--app-h`.
 - Map login: app opens freely on OSM; JOG 1:250k / TPC 1:500k (`CONFIG.MAPS`) appear only after "🔑 LOGIN" (MAP section, before IMPORT MAP).
