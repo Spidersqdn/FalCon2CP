@@ -1082,25 +1082,28 @@ async function slMap(c,X,Y,W,H,fitW,rtOpt){if(!window.html2canvas)await loadJS('
   const mw=paper?W*0.55:W,mh=paper?H*0.55:H;let bw=Math.max(pb.x-pa.x+300,mw),bh=Math.max(pb.y-pa.y+250,mh);if(bw/bh<W/H)bw=bh*W/H;else bh=bw*H/W;
   const MAXW=paper?4500:3000;if(bw>MAXW){z+=Math.log2(MAXW/bw);bh*=MAXW/bw;bw=MAXW}
   box.style.cssText=`position:absolute;left:-30000px;top:0;width:${Math.round(bw)}px;height:${Math.round(bh)}px;background:#fff`;document.body.appendChild(box);
-  const m=L.map(box,{preferCanvas:false,zoomControl:false,attributionControl:false,zoomSnap:0,fadeAnimation:false,zoomAnimation:false,markerZoomAnimation:false,
-    dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false});
-  try{if(pmSrc&&pmSrc.hdr)await pmSrc.hdr;
-    const ctr=m.unproject(m.project(LB.getCenter(),z).subtract([0,35]),z);m.setView(ctr,z,{animate:false});
-    const src=tileSrc(),outputScale=Math.hypot(c.getTransform().a,c.getTransform().b),lay=new HiRes({src,density:Math.max(outputScale*W/bw,src.native?Math.pow(2,src.max-z):0)});lay.addTo(m);
+  const mkMap=async(ll,zm)=>{const m=L.map(box,{preferCanvas:false,renderer:L.svg({padding:0}),zoomControl:false,attributionControl:false,zoomSnap:0,fadeAnimation:false,zoomAnimation:false,markerZoomAnimation:false,
+      dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false});
+    m.setView(ll,zm,{animate:false});
+    const src=tileSrc(),outputScale=Math.hypot(c.getTransform().a,c.getTransform().b),lay=new HiRes({src,density:Math.max(outputScale*W/bw,src.native?Math.pow(2,src.max-zm):0)});lay.addTo(m);
     if(S.ui.airports){await apLoad();apDraw(L.layerGroup().addTo(m),false)}
     const st=S.ui.style;if(!paper)S.ui.style='cp';const sh=shSet(),om=sh.main,oa=sh.alt;sh.main=rt?rt==='main':sm||!sa;sh.alt=rt?rt==='alt':sa;try{drawRoutes(L.layerGroup().addTo(m),true)}finally{sh.main=om;sh.alt=oa;S.ui.style=st}
-    await tilesReady(lay);
-    // grow the frame so every PZ/CP/LZ table, label and DOG LEG box is fully inside (they keep their pixel size, so a big route can push them past the edge)
+    await tilesReady(lay);return {m,outputScale}};
+  let m;
+  try{if(pmSrc&&pmSrc.hdr)await pmSrc.hdr;
+    const ctr=map.unproject(map.project(LB.getCenter(),z).subtract([0,35]),z);
+    let res=await mkMap(ctr,z);m=res.m;
+    // grow the frame so every PZ/CP/LZ table, label and DOG LEG box is fully inside; recreate map so map-pane & SVG stay at (0,0)
     {const br=box.getBoundingClientRect(),U=[0,0,bw,bh],pd=24;box.querySelectorAll('.leaflet-marker-pane *').forEach(e=>{const r=e.getBoundingClientRect();if(!r.width||!r.height)return;
         U[0]=Math.min(U[0],r.left-br.left-pd);U[1]=Math.min(U[1],r.top-br.top-pd);U[2]=Math.max(U[2],r.right-br.left+pd);U[3]=Math.max(U[3],r.bottom-br.top+pd)});
       let nw=U[2]-U[0],nh=U[3]-U[1];if(nw>bw+1||nh>bh+1){if(nw/nh<W/H)nw=nh*W/H;else nh=nw*H/W;
-        const ll=m.containerPointToLatLng([(U[0]+U[2])/2,(U[1]+U[3])/2]);bw=nw;bh=nh;box.style.width=Math.round(bw)+'px';box.style.height=Math.round(bh)+'px';
-        m.invalidateSize(false);m.setView(ll,m.getZoom(),{animate:false});await new Promise(r=>setTimeout(r,60));
-        await tilesReady(lay)}}
+        const ll=m.containerPointToLatLng([(U[0]+U[2])/2,(U[1]+U[3])/2]),zm=m.getZoom();
+        m.remove();m=null;bw=nw;bh=nh;box.style.width=Math.round(bw)+'px';box.style.height=Math.round(bh)+'px';
+        res=await mkMap(ll,zm);m=res.m}}
     c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
-    await captureParts(box,outputScale*W/box.offsetWidth,d=>{d.body.classList.add('pdfcap');d.getElementById('slMapBox').style.left='0'},
+    await captureParts(box,res.outputScale*W/box.offsetWidth,d=>{d.body.classList.add('pdfcap');d.getElementById('slMapBox').style.left='0'},
       (cv,p)=>c.drawImage(cv,X+p.x*W,Y+p.y*H,p.w*W,p.h*H))}
-  finally{m.remove();box.remove()}
+  finally{if(m)m.remove();box.remove()}
   c.lineWidth=2;c.strokeStyle='#9a9a9a';c.strokeRect(X,Y,W,H)}
 async function buildSlide(){const cv=$('slC');if(!cv)return;cv.dataset.ready='';try{const c=cv.getContext('2d');c.setTransform(3,0,0,3,0,0);await slFontReady();slDetect(c);
   if(!slBg)slBg=await slImg('icons/slide-bg.jpg');
@@ -1389,9 +1392,11 @@ function tilesReady(l){return new Promise((ok,no)=>{const finish=()=>{clearTimeo
 // Slice large captures: retain native PMTiles detail without exceeding Safari's per-canvas limit.
 async function captureParts(el,scale,onclone,consume){await document.fonts.ready;const w=el.offsetWidth,h=el.offsetHeight,W=Math.ceil(w*scale),H=Math.ceil(h*scale);
   const sw=Math.min(W,CAP_SIDE),sh=Math.min(CAP_SIDE,Math.floor(CAP_PIXELS/sw)),parts=[];
+  // html2canvas serializes <svg> with inline style; Leaflet's translate3d would be applied twice inside the SVG image
+  const fixClone=d=>{if(onclone)onclone(d);d.querySelectorAll('.leaflet-overlay-pane svg').forEach(s=>{const m=/translate(?:3d)?\(\s*([-\d.]+)px,\s*([-\d.]+)px/.exec(s.style.transform||'');if(m){s.style.left=m[1]+'px';s.style.top=m[2]+'px';s.style.transform='none'}})};
   for(let y=0;y<H;y+=sh)for(let x=0;x<W;x+=sw){const pw=Math.min(sw,W-x),ph=Math.min(sh,H-y);
     const cv=document.createElement('canvas');cv.width=pw;cv.height=ph;
-    try{await html2canvas(el,{canvas:cv,scale,x:x/scale,y:y/scale,width:pw/scale,height:ph/scale,useCORS:true,backgroundColor:'#fff',logging:false,onclone});
+    try{await html2canvas(el,{canvas:cv,scale,x:x/scale,y:y/scale,width:pw/scale,height:ph/scale,useCORS:true,backgroundColor:'#fff',logging:false,onclone:fixClone});
       if(!cv.width||!cv.height)throw new Error('อุปกรณ์สร้างภาพไม่ได้');
       const p={x:x/W,y:y/H,w:pw/W,h:ph/H};if(consume)await consume(cv,p);else{p.u=cv.toDataURL('image/png');if(p.u==='data:,')throw new Error('อุปกรณ์สร้างภาพไม่ได้');parts.push(p)}}
     finally{cv.width=cv.height=0}}
@@ -1412,7 +1417,7 @@ async function buildPages(onPage){const {c,pages,nr,nc}=prPages();if(!pages.leng
     const d=pg.appendChild(document.createElement('div'));d.className='pm';d.style.width=c.pw+'mm';d.style.height=c.ph+'mm';
     let md=d;if(c.rot){const D=Math.hypot(c.pw,c.ph)+2;md=d.appendChild(document.createElement('div')); // map turned so the route runs along the sheet
       Object.assign(md.style,{position:'absolute',width:D+'mm',height:D+'mm',left:(c.pw-D)/2+'mm',top:(c.ph-D)/2+'mm',transform:`rotate(${-c.rot}deg)`})}
-    const m=L.map(md,{preferCanvas:false,zoomControl:false,attributionControl:false,zoomSnap:0,fadeAnimation:false,zoomAnimation:false,markerZoomAnimation:false,
+    const m=L.map(md,{preferCanvas:false,renderer:L.svg({padding:0}),zoomControl:false,attributionControl:false,zoomSnap:0,fadeAnimation:false,zoomAnimation:false,markerZoomAnimation:false,
       dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false});
     prMaps.push(m);m.setView(p.center,zoomFor(p.center.lat,c.S),{animate:false});
     const density=rasterDensity(src,m.getZoom()),lay=new HiRes({src,density});
