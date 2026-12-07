@@ -25,7 +25,7 @@ body.hide #side{display:none}
 #sld .shd{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}#sld .shd button{width:auto;margin:0;padding:4px 10px}
 #sld .sfm{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#sld .sfm label{font-size:12px;color:var(--mu)}#sld .sfm label.w{grid-column:1/-1}#sld .sfm input{width:100%;margin-top:2px}
 #sld .sbt{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}#sld .sbt button{margin:0}
-#sld canvas{width:100%;height:auto;display:block;border:1px solid var(--ln,#3d4147)}
+#sld canvas,#sld img.slpv{width:100%;height:auto;display:block;border:1px solid var(--ln,#3d4147);-webkit-touch-callout:default}
 #dft{position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,.6);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:16px}
 #dft .sbox{background:var(--bg,#1b1d20);border:1px solid var(--ln,#3d4147);border-radius:8px;padding:12px;width:min(1100px,100%)}
 #dft .shd{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}#dft .shd button{width:auto;margin:0;padding:4px 10px}
@@ -1058,7 +1058,10 @@ async function openSlide(){if(S.pts.length<2)return alert('ต้องมี wa
     <div class="sfm">${[['ttl','หัวเรื่อง (ว่าง = เส้นทางบิน)'],['route','เส้นทางบิน'],['dist','ระยะทาง (NM)'],['alt','ความสูงบิน (ft)'],['msa','MSA (ft)'],['speed','ความเร็ว (kt)'],['ete','ใช้เวลา (นาที)'],['code','ICAO (DEP - DEST)']]
       .map(([k,t])=>`<label class="${k==='route'||k==='ttl'?'w':''}">${t}<input id="sl_${k}" onchange="slSave()"></label>`).join('')}</div>
     <div class="sbt"><button class="pri" onclick="slSave();buildSlide()">อัปเดต</button><button onclick="slPng()">บันทึก PNG</button><button onclick="slShare()">แชร์</button><button onclick="slFill(true)">ค่าเริ่มต้น</button></div>
-    <canvas id="slC" width="4800" height="2700"></canvas></div></div>`)}
+    <div id="slSt" style="font-size:12px;color:var(--mu);margin:4px 0">กำลังสร้าง…</div>
+    <img id="slPv" class="slpv" alt="MISSION OVERVIEW" style="display:none">
+    <canvas id="slC" width="4800" height="2700" hidden></canvas>
+    <div style="font-size:12px;color:var(--mu);margin-top:6px">iPad/iPhone: กดค้างที่รูปเพื่อบันทึกลง Photos / แชร์ / คัดลอก</div></div></div>`)}
   const o=slLoad();SL_F.forEach(k=>{if(o[k]!=null)$('sl_'+k).value=o[k]});
   if(o.sig!==slSig()||!o.route)slFill(true);
   await buildSlide()}
@@ -1105,7 +1108,7 @@ async function slMap(c,X,Y,W,H,fitW,rtOpt){if(!window.html2canvas)await loadJS('
       (cv,p)=>c.drawImage(cv,X+p.x*W,Y+p.y*H,p.w*W,p.h*H))}
   finally{if(m)m.remove();box.remove()}
   c.lineWidth=2;c.strokeStyle='#9a9a9a';c.strokeRect(X,Y,W,H)}
-async function buildSlide(){const cv=$('slC');if(!cv)return;cv.dataset.ready='';try{const c=cv.getContext('2d');c.setTransform(3,0,0,3,0,0);await slFontReady();slDetect(c);
+async function buildSlide(){const cv=$('slC');if(!cv)return;cv.dataset.ready='';const pv=$('slPv'),st=$('slSt');if(st){st.textContent='กำลังสร้าง…';st.style.display=''}if(pv)pv.style.display='none';try{const c=cv.getContext('2d');c.setTransform(3,0,0,3,0,0);await slFontReady();slDetect(c);
   if(!slBg)slBg=await slImg('icons/slide-bg.jpg');
   if(slBg)c.drawImage(slBg,0,0,1600,900);
   else{c.fillStyle='#ececec';c.fillRect(0,0,1600,900);c.fillStyle='#bfc3c7';c.fillRect(0,0,1600,110);slTxt(c,'MISSION OVERVIEW',800,57,46);
@@ -1121,7 +1124,7 @@ async function buildSlide(){const cv=$('slC');if(!cv)return;cv.dataset.ready='';
   bx(X,y,W,DB,ND);rows.forEach(([l,val,u],i)=>{const yy=y+8+i*RH+RH/2;slTxt(c,l,X+22,yy,21,{al:'l'});slTxt(c,val?val+(num(val)?' '+u:''):'-',X+W*.37,yy,21,{al:'l'})});y+=DB;
   bx(X,y,W,BB,ND);slTxt(c,'เส้นทางบิน : '+(v('code')||'-'),X+22,y+BB/2,21,{al:'l'});
   [y0+HH,y0+HH+RB,y0+HH+RB+DB].forEach(LN);c.lineWidth=2;c.strokeStyle='#fff';c.strokeRect(X+1,y0+1,W-2,TH-2); // thin white dividers + frame
-  await slMap(c,30,190,770,520);cv.dataset.ready='1'}catch(e){alert('สร้าง SLIDE ไม่สำเร็จ: '+e.message)}}
+  await slMap(c,30,190,770,520);cv.dataset.ready='1';if(pv){pv.src=cv.toDataURL('image/png');pv.style.display='block'}if(st)st.style.display='none'}catch(e){if(st){st.textContent='สร้างไม่สำเร็จ';st.style.display=''}alert('สร้าง SLIDE ไม่สำเร็จ: '+e.message)}}
 function slName(){const [d,e]=($('sl_code').value||'').split('-').map(s=>s.trim().toUpperCase().replace(/[^A-Z0-9]/g,''));return `MissionOverview_${d||'DEP'}_${e||'DEST'}.png`}
 const slBlob=()=>new Promise((ok,no)=>{try{if(!$('slC')?.dataset.ready)throw new Error('กรุณารอให้สร้าง SLIDE สำเร็จก่อน');$('slC').toBlob(b=>b?ok(b):no(new Error('blob')),'image/png')}catch(e){no(e)}});
 async function slPng(){try{dlBlob(slName(),await slBlob())}catch(e){alert('บันทึก PNG ไม่ได้: '+e.message)}}
