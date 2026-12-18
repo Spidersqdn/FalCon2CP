@@ -4,7 +4,7 @@ Read **[KM/PROJECT_SUMMARY.md](KM/PROJECT_SUMMARY.md)** first: purpose, file map
 state model, maps/hosting, and project rules.
 
 Quick rules:
-- Static site (GitHub Pages from `main`/root). No build step, no npm, no CDN at runtime – vendor libs into `lib/`.
+- Static site (GitHub Pages via Actions after map migration; artifact includes release PMTiles). No app build step, no npm, no CDN at runtime – vendor libs into `lib/`.
 - Almost all code is in `index.html`; find code by function name (see summary table).
 - Keep old saved data (localStorage `routeS`) loading when changing the state model.
 - Owner uses Safari on iPad/iPhone – check WebKit behaviour.

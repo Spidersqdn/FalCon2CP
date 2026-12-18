@@ -1,0 +1,151 @@
+name: Deploy FalCon2CP maps and app
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/deploy-maps-and-app.yml'
+      - 'index.html'
+      - 'config.js'
+      - 'sw.js'
+      - 'desktop/scripts/prepare-assets.mjs'
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'desktop/**'
+  workflow_dispatch:
+    inputs:
+      bootstrap_maps:
+        description: 'One-time copy of unchanged public maps from DataBase if missing'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: falcon-pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  stage-release:
+    # Exactly this owner-controlled migration PR (or an explicit manual bootstrap).
+    # No writable job is exposed to fork PRs. Existing destination assets are never overwritten.
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'migrate-falcon-map-hosting') || (github.event_name == 'workflow_dispatch' && inputs.bootstrap_maps)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: falcon2cp-maps
+    steps:
+      - name: Copy byte-identical release assets to FalCon2CP
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_dir="$RUNNER_TEMP/source-maps"
+          dest_dir="$RUNNER_TEMP/dest-maps"
+          mkdir -p "$source_dir" "$dest_dir"
+          gh release download "$TAG" -R Spidersqdn/DataBase -p map250k.pmtiles -p map500k.pmtiles -D "$source_dir"
+          for name in map250k.pmtiles map500k.pmtiles; do
+            test "$(head -c 7 "$source_dir/$name")" = PMTiles
+            test "$(stat -c %s "$source_dir/$name")" -gt 1000000
+          done
+          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target main --latest=false \
+              --title "FalCon2CP Maps (JOG 250k / TPC 500k)" \
+              --notes "Byte-identical public map assets migrated from the DataBase release. Old source retained until the Pages cutover is verified."
+          fi
+          for name in map250k.pmtiles map500k.pmtiles; do
+            if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq "$name"; then
+              gh release upload "$TAG" "$source_dir/$name" -R "$GITHUB_REPOSITORY"
+            fi
+          done
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p map250k.pmtiles -p map500k.pmtiles -D "$dest_dir"
+          for name in map250k.pmtiles map500k.pmtiles; do
+            cmp "$source_dir/$name" "$dest_dir/$name"
+          done
+          (cd "$dest_dir"; sha256sum map250k.pmtiles map500k.pmtiles; ls -lh *.pmtiles) | tee -a "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: stage-release
+    if: always() && (needs.stage-release.result == 'success' || needs.stage-release.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare static site, using FalCon2CP's release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p site/maps
+          cp index.html config.js sw.js manifest.webmanifest icon.svg icon-192.png icon-512.png README.md site/
+          cp -r lib icons KM docs site/
+          gh release download falcon2cp-maps -R "$GITHUB_REPOSITORY" -p map250k.pmtiles -p map500k.pmtiles -D site/maps
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, subprocess
+          for f in sorted(Path('site/maps').glob('*.pmtiles')):
+              with f.open('rb') as h:
+                  header=h.read(127)
+              assert len(header)==127 and header[:7]==b'PMTiles' and header[7]==3, f'Invalid PMTiles: {f}'
+              assert f.stat().st_size>1_000_000
+          assert len(list(Path('site/maps').glob('*.pmtiles')))==2
+          cfg=Path('site/config.js')
+          raw=cfg.read_text(encoding='utf-8')
+          old='https://spidersqdn.github.io/DataBase/FalCon2CP/'
+          new='https://spidersqdn.github.io/FalCon2CP/maps/'
+          assert raw.count(old)==3, 'Unexpected source config; update deployment mapping'
+          cfg.write_text(raw.replace(old,new).replace('GitHub Pages ของ repo DataBase (ไฟล์อยู่ใน Release','GitHub Pages ของ repo FalCon2CP (ไฟล์อยู่ใน Release'),encoding='utf-8')
+          for f in ('site/config.js','site/sw.js','desktop/scripts/prepare-assets.mjs'):
+              subprocess.run(['node','--check',f],check=True)
+          for i,script in enumerate(re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',Path('site/index.html').read_text(encoding='utf-8'),re.S|re.I)):
+              if not script.strip():
+                  continue
+              f=Path('/tmp')/f'falcon-inline-{i}.js'
+              f.write_text(script,encoding='utf-8')
+              subprocess.run(['node','--check',str(f)],check=True)
+          size=sum(p.stat().st_size for p in Path('site').rglob('*') if p.is_file())
+          print('Published site bytes:',size)
+          assert size<900_000_000,'Keep headroom under Pages 1 GB site limit'
+          PY
+          (cd site/maps; sha256sum map250k.pmtiles map500k.pmtiles > maps.sha256)
+          du -sh site site/maps | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - uses: actions/deploy-pages@v4
+        id: deployment
+      - name: Verify live map range delivery
+        run: |
+          set -euo pipefail
+          base=https://spidersqdn.github.io/FalCon2CP
+          for map in map250k.pmtiles map500k.pmtiles; do
+            verified=false
+            for try in $(seq 1 10); do
+              code=$(curl -sSL --max-time 30 -D headers -H 'Range: bytes=0-126' -o header.pmtiles -w '%{http_code}' "$base/maps/$map" || true)
+              if [ "$code" = 206 ] && [ "$(wc -c < header.pmtiles)" = 127 ] && [ "$(head -c 7 header.pmtiles)" = PMTiles ] && grep -qi '^content-range: bytes 0-126/' headers; then
+                echo "$map: HTTP 206, PMTiles header OK" | tee -a "$GITHUB_STEP_SUMMARY"
+                verified=true
+                break
+              fi
+              sleep 15
+            done
+            test "$verified" = true
+          done
+          curl -fsSL "$base/config.js" | grep -Fq "$base/maps/map250k.pmtiles"

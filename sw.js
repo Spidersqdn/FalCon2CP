@@ -1,7 +1,7 @@
 // Offline cache: app files + map tiles (OSM tiles and PMTiles byte ranges) viewed while online.
 // Bump APP when sw.js changes. App files are always revalidated with the server, so index.html changes
 // reach installed (home-screen) apps without a bump; the page also checks for a new version on resume.
-const APP='app-v17',TILES='tiles';
+const APP='app-v18',TILES='tiles';
 const SHELL=['./','index.html','config.js','lib/leaflet.js','lib/leaflet.css','lib/pmtiles.js','lib/jszip.min.js','lib/html2canvas.min.js','lib/jspdf.umd.min.js','icon.svg','icons/slide-bg.jpg','icon-192.png','manifest.webmanifest','lib/fonts/sarabun-400-thai.woff2','lib/fonts/sarabun-400-latin.woff2','lib/fonts/sarabun-700-thai.woff2','lib/fonts/sarabun-700-latin.woff2'];
 // The "keep maps offline" setting is also stored in the app cache: the browser stops an idle worker and restarts it
 // with fresh variables, which used to turn caching back on after the user had switched it off.
@@ -33,7 +33,14 @@ const rkey=(u,range)=>u+(u.includes('?')?'&':'?')+'__range='+encodeURIComponent(
 async function rangeFetch(r,range){const c=await caches.open(TILES),key=rkey(r.url,range),fresh=r.cache==='reload'||r.cache==='no-store';
   const hit=fresh?null:await c.match(key);
   if(hit)return new Response(await hit.blob(),{status:206,headers:new Headers(hit.headers)});
-  const res=await fetch(r);
+  let res;
+  try{res=await fetch(r)}catch(err){
+    // Identical legacy map bytes were moved to the new host. Keep previous offline
+    // ranges available when disconnected; never substitute them for a forced reload.
+    const m=/^https:\/\/spidersqdn\.github\.io\/FalCon2CP\/maps\/(map(?:250|500)k\.pmtiles)$/.exec(r.url);
+    if(!fresh&&m){const old=await c.match(rkey('https://spidersqdn.github.io/DataBase/FalCon2CP/'+m[1],range));if(old)return new Response(await old.blob(),{status:206,headers:new Headers(old.headers)})}
+    throw err;
+  }
   if(res.status===206){const et=res.headers.get('etag');
     if(fresh&&et)await purge(c,r.url,et);
     if(await offGet()){const b=await res.clone().blob(),h=new Headers();
