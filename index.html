@@ -231,6 +231,14 @@ function f2cpHash(m){ // SHA-256 hex, pure JS (works on file:// where crypto.sub
 const f2cpPkKey='f2cpPk',f2cpRnd=n=>crypto.getRandomValues(new Uint8Array(n)),f2cpPH=()=>(window.CONFIG||{}).PASS_HASH;
 const f2cpB64=b=>btoa(String.fromCharCode(...new Uint8Array(b))),f2cpUnB64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
 window.f2cpLocked=!!f2cpPH()&&!(window.DESKTOP&&window.DESKTOP.isUnlocked&&window.DESKTOP.isUnlocked(f2cpPH()));
+// Resolve only the two known legacy map URLs against the currently published CONFIG.
+const migrateFalconMapURL=u=>{
+  if(typeof u!=='string')return u;
+  const m=/^https:\/\/spidersqdn\.github\.io\/(?:DataBase\/FalCon2CP|FalCon2CP\/maps)\/(map(?:250|500)k\.pmtiles)(?:[?#].*)?$/.exec(u);
+  if(!m)return u;
+  const current=((window.CONFIG||{}).MAPS||[]).find(x=>typeof x.url==='string'&&x.url.split(/[?#]/)[0].endsWith('/'+m[1]));
+  return current?current.url:u;
+};
 const f2cpProt=u=>window.f2cpLocked&&((window.CONFIG||{}).MAPS||[]).some(m=>m.url===u&&m.protected!==false); // map that needs login
 function f2cpPk(){try{const o=JSON.parse(localStorage.getItem(f2cpPkKey));return o&&o.h===f2cpPH()?o:null}catch(e){return null}} // password change = register again
 function f2cpOpen(){const l=document.getElementById('lock');if(!l)return;l.classList.add('on');document.getElementById('lockErr').textContent='';
@@ -433,7 +441,7 @@ function pmLayer(u){const f=u.startsWith('local:')&&LM[lmName(u)];
 function pickMap(v){if(v&&v.startsWith('local:')&&!LM[lmName(v)]&&LH[lmName(v)]){const n=lmName(v);LH[n].requestPermission({mode:'read'}).then(r=>r==='granted'&&LH[n].getFile()).then(f=>{if(f){LM[n]=f;$('lmInfo').textContent=`เปิด ${n} แล้ว`;if($('tileUrl').value===v)setBase()}else lmAsk(n)}).catch(()=>lmAsk(n))}
   if(/500k/i.test(v))$('pS').value='500000';else if(/250k/i.test(v))$('pS').value='250000';if(v==='osm'){$('tileUrl').value=OSM}else if(v==='sat'){$('tileUrl').value=SAT}else if(v)$('tileUrl').value=v;setBase();$('lmDel').style.display=lmCanDel($('tileUrl').value)?'':'none'}
 const MINZ=3;
-function setBase(){ if(base)map.removeLayer(base);base=null;if(f2cpProt($('tileUrl').value)){$('tileUrl').value=OSM;$('mapSel').value='osm'} // JOG/TPC need login
+function setBase(){ if(base)map.removeLayer(base);base=null;$('tileUrl').value=migrateFalconMapURL($('tileUrl').value);if(f2cpProt($('tileUrl').value)){$('tileUrl').value=OSM;$('mapSel').value='osm'} // JOG/TPC need login
   const u=$('tileUrl').value;map.setMinZoom(MINZ);
   base=u===OSM?new HiRes({src:tileSrc(),density:screenDensity,maxZoom:19,attribution:'© OpenStreetMap'})
     :u===SAT?new HiRes({src:tileSrc(),density:screenDensity,maxZoom:19,attribution:'Imagery © Esri, Maxar, Earthstar Geographics'})
@@ -1486,10 +1494,10 @@ addEventListener('afterprint',()=>{document.body.classList.remove('prtmode');prU
 const mapOk=v=>{try{const u=new URL(v,location.href);if(!/^https?:$/.test(u.protocol))return false;
   const C=window.CONFIG||{},known=[location.href,C.MAP_URL,...(C.MAPS||[]).map(m=>m.url)].filter(Boolean).map(x=>{try{return new URL(x,location.href).origin}catch(e){return ''}});
   return known.includes(u.origin)||confirm(`ลิงก์นี้จะเปิดแผนที่จากเว็บอื่น:\n${u.host}\n\nกด OK เฉพาะเมื่อไว้ใจผู้ส่งลิงก์ (Cancel = ใช้แผนที่เดิม)`)}catch(e){return false}};
-const qv=new URLSearchParams(location.search).get('map'),qp=qv&&mapOk(qv)?qv:null;
+const qv=migrateFalconMapURL(new URLSearchParams(location.search).get('map')),qp=qv&&mapOk(qv)?qv:null;
 const qm=qp||(window.CONFIG&&CONFIG.MAP_URL);
 if(S.cfg&&/\.r2\.dev\//.test(S.cfg.url||''))S.cfg.url=S.cfg.url.replace(/^https:\/\/[^/]+\.r2\.dev\//,'https://spidersqdn.github.io/DataBase/FalCon2CP/'); // maps moved off R2 (2026-11)
-if(S.cfg){$('tileUrl').value=S.cfg.url||$('tileUrl').value;$('tms').checked=!!S.cfg.tms;$('kt').value=S.cfg.kt&&S.cfg.kt!='90'?S.cfg.kt:120;if(S.cfg.osm)$('tileUrl').value=OSM}
+if(S.cfg){$('tileUrl').value=migrateFalconMapURL(S.cfg.url)||$('tileUrl').value;$('tms').checked=!!S.cfg.tms;$('kt').value=S.cfg.kt&&S.cfg.kt!='90'?S.cfg.kt:120;if(S.cfg.osm)$('tileUrl').value=OSM}
 if(S.pr){$('pS').value=S.pr.S;$('pF').value=S.pr.F||100;$('pP').value=S.pr.P;$('pO').value=S.pr.O;$('pOv').value=S.pr.ov;$('pM').value=S.pr.m;$('pLb').checked=S.pr.lb!==false}else if(/500k/i.test($('tileUrl').value))$('pS').value='500000';
 pmSet(S.ui.prAll);
 $('offl').checked=S.ui.off;

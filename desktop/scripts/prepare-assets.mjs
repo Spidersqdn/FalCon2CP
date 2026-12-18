@@ -17,6 +17,7 @@ const skipDownload = args.has('--skip-download');
 const force = args.has('--force');
 
 const DATABASE_BASE = process.env.DATABASE_URL || 'https://spidersqdn.github.io/DataBase';
+const MAP_BASE = process.env.FALCON_MAP_BASE || (process.env.DATABASE_URL ? `${DATABASE_BASE}/FalCon2CP` : 'https://github.com/Spidersqdn/FalCon2CP/releases/download/falcon2cp-maps');
 
 const WEB_FILES = [
   'index.html',
@@ -31,8 +32,8 @@ const WEB_DIRS = ['lib', 'icons'];
 const COWORK_FILES = ['AP.txt', 'AD.txt', 'สนามบิน ทบ.txt', 'places.json'];
 
 const MAP_DOWNLOADS = [
-  { url: `${DATABASE_BASE}/FalCon2CP/map250k.pmtiles`, dest: path.join(resDir, 'maps', 'map250k.pmtiles') },
-  { url: `${DATABASE_BASE}/FalCon2CP/map500k.pmtiles`, dest: path.join(resDir, 'maps', 'map500k.pmtiles') },
+  { url: `${MAP_BASE}/map250k.pmtiles`, dest: path.join(resDir, 'maps', 'map250k.pmtiles') },
+  { url: `${MAP_BASE}/map500k.pmtiles`, dest: path.join(resDir, 'maps', 'map500k.pmtiles') },
   { url: `${DATABASE_BASE}/AirNavFlow/elevation.pmtiles`, dest: path.join(resDir, 'data', 'elevation.pmtiles') }
 ];
 

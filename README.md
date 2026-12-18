@@ -61,10 +61,11 @@ AGENTS.md      กติกาสำหรับผู้ช่วยเขี�
 ## ระบบ
 ```
 GitHub (repo นี้, main) ──auto deploy──> GitHub Pages (ตัวเว็บ)
-repo DataBase (Release falcon2cp-maps) ──> spidersqdn.github.io/DataBase/FalCon2CP/ map250k / map500k.pmtiles ──> เว็บดึงแผนที่เฉพาะส่วนที่ดู
+repo FalCon2CP (Release falcon2cp-maps) ──> spidersqdn.github.io/FalCon2CP/maps/ map250k / map500k.pmtiles ──> เว็บดึงแผนที่เฉพาะส่วนที่ดู
+CoWork และ Elevation ยังใช้ repo DataBase; URL เดิมจะคงอยู่จนยืนยันการสลับปลายทาง
 ```
 
 ## ทำแผนที่ใหม่ (ในเครื่อง)
 1. OSGeo4W Shell: `C:\PFPS\map1\make_rpf.bat <folder>` แล้วแปลงเป็น `.pmtiles` ด้วย `pmtiles.exe` → ดู [คู่มือแผนที่](KM/ONLINE.md)
-2. อัปโหลดเข้า Release `falcon2cp-maps` ของ repo DataBase แล้ว Actions > Build offline map and deploy > Run workflow
-3. เพิ่ม URL ใน `config.js` > Commit → เว็บอัปเดตเองใน ~1 นาที
+2. อัปโหลดเข้า Release `falcon2cp-maps` ของ repo FalCon2CP แล้ว Actions > Deploy FalCon2CP maps and app > Run workflow
+3. สำหรับสองแผนที่เดิมไม่ต้องแก้ `config.js` — Workflow สร้าง config สำหรับ Pages ใหม่หลังตรวจไฟล์

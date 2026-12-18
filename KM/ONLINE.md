@@ -1,6 +1,6 @@
 # เอา Route Map ขึ้นเว็บ (แผนที่ทั้งชุด 3 GB)
 
-แนวทาง: แปลงแผนที่เป็น **ไฟล์เดียว `map.pmtiles`** แล้วเอาขึ้น **GitHub Pages ของ repo DataBase**
+แนวทาง: แปลงแผนที่เป็น **ไฟล์เดียว `map.pmtiles`** แล้วเอาขึ้น **GitHub Pages ของ repo FalCon2CP**
 browser จะดึงเฉพาะส่วนที่ดูอยู่ ไม่ต้องโหลดทั้ง 3 GB
 
 ## A) สร้าง map.pmtiles (เลือก 1 วิธี)
@@ -18,12 +18,18 @@ browser จะดึงเฉพาะส่วนที่ดูอยู่ �
 make_pmtiles.bat "C:\...\RPF\A.TOC"
 ```
 
-## B) เอาขึ้น online (repo DataBase, GitHub Pages)
-1. github.com/Spidersqdn/DataBase > Releases > `falcon2cp-maps` > Edit
+## B) เอาขึ้น online (repo FalCon2CP, GitHub Pages)
+1. github.com/Spidersqdn/FalCon2CP > Releases > `falcon2cp-maps` > Edit
 2. ลบไฟล์เก่า (ถ้ามี) แล้วลากไฟล์ `.pmtiles` ใหม่ใส่ > Update release
-3. Actions > **Build offline map and deploy** > Run workflow
-4. ไฟล์จะอยู่ที่ `https://spidersqdn.github.io/DataBase/FalCon2CP/<ชื่อไฟล์>.pmtiles` (ถ้าเป็นไฟล์ใหม่ ให้เพิ่ม URL ใน `config.js`)
-- ข้อจำกัด: ไฟล์ละไม่เกิน 2 GB, ทั้งเว็บ DataBase ไม่เกิน 1 GB (ตอนนี้ใช้ ~660 MB), 1:50k ไม่เอาขึ้น online
+3. Actions > **Deploy FalCon2CP maps and app** > Run workflow
+4. ไฟล์จะอยู่ที่ `https://spidersqdn.github.io/FalCon2CP/maps/<ชื่อไฟล์>.pmtiles` (ถ้าเป็นไฟล์ใหม่ ให้เพิ่ม URL ใน `config.js`)
+- ข้อจำกัด: ไฟล์ละไม่เกิน 2 GB, ทั้งเว็บ FalCon2CP ไม่เกิน 1 GB (แผนที่ 250k/500k รวมประมาณ 309 MB), 1:50k ไม่เอาขึ้น online
+
+### การสลับจาก DataBase (ครั้งเดียว)
+- PR ย้ายข้อมูลจะคัดลอกทั้งสอง Release assets โดยตรวจ SHA-256 ว่าตรงกัน และไม่ลบต้นฉบับ
+- หลัง Merge ให้ตั้ง Settings > Pages > Source เป็น GitHub Actions แล้ว Run workflow หากยังไม่ deploy
+- ตรวจ URL ใหม่ว่าตอบ HTTP 206 ด้วย Range และแอปจริงเปิดทั้งสองแผนที่ได้ ก่อนให้ DataBase หยุดเผยแพร่สำเนาเดิม
+- ตัวแอปใน Git ยังใช้ URL เดิมเพื่อให้ branch Pages เดิมไม่เสียหาย; Workflow จะเขียน URL ใหม่ใน config ของ Pages artifact เท่านั้น
 
 ## ความปลอดภัย
 - GitHub Pages = สาธารณะ ใครมีลิงก์ก็เปิดได้

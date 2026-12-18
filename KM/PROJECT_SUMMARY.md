@@ -1,6 +1,6 @@
 # FalCon2CP – Project Summary (for AI agents / new contributors)
 
-Last updated: 2026-12-02 (shared native raster sampling and lossless map exports). Owner: SPD (`Spidersqdn`). Owner writes Thai; reply concise, copy-paste ready.
+Last updated: 2026-12-18 (map hosting migration, staged rollout). Owner: SPD (`Spidersqdn`). Owner writes Thai; reply concise, copy-paste ready.
 
 ## 1. Purpose
 Web app for helicopter mission route maps on FalconView (CADRG/RPF) charts, styled like **AirNavFlow**
@@ -8,7 +8,7 @@ Web app for helicopter mission route maps on FalconView (CADRG/RPF) charts, styl
 leg boxes (HDG / NM / time / ALT) and **TOTAL / ACTUAL / REMAIN** tables, prints true-scale maps,
 exports KML/KMZ/GPX/CSV, an 8-page draft plan (**DOC PLAN**: Word/PDF/PNG with preview) and a 16:9 "Mission Overview" **SLIDE** PNG.
 
-- Live: https://spidersqdn.github.io/FalCon2CP/ (GitHub Pages, branch `main`, root folder, auto deploy ~1 min)
+- Live: https://spidersqdn.github.io/FalCon2CP/ (GitHub Pages; migration to GitHub Actions, static app + maps from local Release)
 - Pure static site: no build step, no npm, no backend. Data lives in the browser (localStorage / IndexedDB).
 - Cloudflare Workers project `falcontocp` and R2 bucket `map` are **no longer used** (ignore their failing checks).
 
@@ -16,14 +16,14 @@ exports KML/KMZ/GPX/CSV, an 8-page draft plan (**DOC PLAN**: Word/PDF/PNG with p
 ```
 index.html            whole app: CSS (lines ~6-206) + HTML (~207-340) + JS (~211-1379). Long minified-style lines.
 config.js             window.CONFIG: MAP_URL, MAPS[] (map dropdown), COWORK_URL, DEFAULT_KT, PASS_HASH
-sw.js                 service worker: app shell + tile cache (OSM, Esri, DEM, PMTiles ranges). APP='app-v16'
+sw.js                 service worker: app shell + tile cache (OSM, Esri, DEM, PMTiles ranges). APP='app-v18'
 manifest.webmanifest  PWA manifest; icon.svg, icon-192/512.png
 lib/                  leaflet, pmtiles, jszip, jspdf, html2canvas (lazy), fonts/ (Sarabun woff2)
 icons/slide-bg.jpg    SLIDE background
 tools/                local scripts (make_pmtiles.bat, make_tiles.bat, make_route_kmz.py, start.bat)
 KM/README.md          knowledge documentation index
 KM/PROJECT_SUMMARY.md this project summary
-KM/ONLINE.md          how to build maps + put them online (DataBase repo)
+KM/ONLINE.md          how to build maps + put them online (FalCon2CP repo)
 KM/USER_GUIDE.md      current user workflows and limitations
 KM/FAQ.md             concise usage/troubleshooting answers
 KM/FEEDBACK.md        feedback intake process and templates
@@ -89,16 +89,17 @@ README.md             user guide (Thai)
 - Export Map: true scale (1:50k–1:1M), A4/A3, draggable sheets, **ตามแนวเส้นทางบิน** (route-aligned tilted sheets following the shown route), preview dialog with clickable **North arrow** per sheet (`naClick`/`naImgs`), **บันทึก PDF** and **พิมพ์** (sidebar Print button removed).
 - **DOC PLAN**: 8-page A4 draft flight plan (4 pages if no alternate route) in Word `.docx` / PDF / PNG (iOS Share Sheet files-only), covering outbound primary (map + table), outbound alternate (map + table), return primary (map + table), and return alternate (map + table). Shows a preview modal (`#dfp`) of all pages before saving; maps use paper-view scale & current style; tables have CP/HDG/DIST/TIME/ALT, DDM/MGRS coordinates and auto NOTE (PZ/LZ freqs from `AD.txt`, `RADAR OSCAR CONTROL`, or `DIAMOND UHF 236.000`).
 - **SLIDE**: 16:9 Mission Overview PNG (map rendered in `cp` style matching shown primary/alternate routes + table template following the shown route, or primary route if both are shown).
-- PWA install, offline cache of viewed areas (`sw.js` `app-v16` persists offline toggle), auto update, iOS full-screen `--app-h`.
+- PWA install, offline cache of viewed areas (`sw.js` `app-v18` persists offline toggle), auto update, iOS full-screen `--app-h`.
 - Map login: app opens freely on OSM; JOG 1:250k / TPC 1:500k (`CONFIG.MAPS`) appear only after "🔑 LOGIN" (MAP section, before IMPORT MAP).
   Modal `#lock` (`f2cpOpen`), one shared password, SHA-256 in `config.js` `PASS_HASH` ("" = off; new hash: Console `f2cpHash("pw")`).
   Asked every app open; first login registers a local passkey (`f2cpPk`) for Face ID / fingerprint. `f2cpProt` blocks JOG/TPC while locked; `f2cpMaps` adds them after login. Not real security (public site).
 
 ## 5. Maps
-- Online (only these two): `map250k.pmtiles` (JOG, 228 MB) and `map500k.pmtiles` (TPC, 65 MB) at
-  `https://spidersqdn.github.io/DataBase/FalCon2CP/`. Files are **Release assets** (tag `falcon2cp-maps`) in repo
-  `Spidersqdn/DataBase`; its workflow copies them into Pages. **Update:** replace asset in Release → Actions → Run workflow.
-  DataBase Pages limit 1 GB (now ~660 MB used, shared with AirNavFlow).
+- Online (only these two): `map250k.pmtiles` (JOG) and `map500k.pmtiles` (TPC), ~309 MB total.
+  Target: `https://spidersqdn.github.io/FalCon2CP/maps/`, generated from the `falcon2cp-maps` Release in this repo.
+  Migration copies byte-identical assets from DataBase, checks SHA-256, and stages a Pages artifact. The old URL is retained until verified.
+  **Update:** replace asset in this repo's Release → Actions → Deploy FalCon2CP maps and app. Never commit PMTiles.
+  Pages config uses the new URL only in the validated artifact; existing saved map URLs are mapped to the configured resource.
 - Local only (never online): `C:\maps\map1m` (ONC), `map2m` (JNC), `map5m` (GNC), `map50k` (TLM 1:50k) →
   opened with **📁 IMPORT MAP**. Chrome/Edge keep a file handle (no copy); Safari stores one copy in IndexedDB.
 - Source: `C:\PFPS\map1\rpf\<series>` (cjga, ctpc, conc, cjnc, cgnc, ctlm50; no A.TOC).
@@ -141,7 +142,7 @@ Keep separate source positions even when nearby (some are approximate). Airport 
 - After merge, Pages cache ~10 min: hard reload (Ctrl+Shift+R) or add `?v=N`.
 
 ## 9. Related repos
-- `Spidersqdn/DataBase` – hosts maps (`FalCon2CP/`) and shared data (`CoWork/`) on GitHub Pages.
+- `Spidersqdn/DataBase` – hosts shared data (`CoWork/`), elevation and temporary legacy maps during migration.
 - `Spidersqdn/AirNavFlow` (formerly `FLIGHT`) – style reference: sidebar, place search, NAVIGATION look.
 
 ## 10. Desktop App (Offline Electron)
