@@ -376,7 +376,7 @@ let base=null;
 // Chrome/Edge: keep only a file HANDLE in IndexedDB and read the original file in place (no copy, no extra disk space).
 // Other browsers (no File System Access API): fall back to storing the file itself in IndexedDB.
 const LM={},LH={};let lmDB=null;
-const lmOpen=()=>lmDB||(lmDB=new Promise((ok,no)=>{const r=indexedDB.open('falcon2cp-maps',1);r.onupgradeneeded=()=>r.result.createObjectStore('maps');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}));
+const lmOpen=()=>lmDB||(lmDB=new Promise((ok,no)=>{const r=indexedDB.open('falcon2cp-maps',1);r.onupgradeneeded=()=>r.result.createObjectStore('maps');r.onsuccess=()=>{const db=r.result;db.onclose=db.onversionchange=()=>{if(lmDB)lmDB=null};ok(db)};r.onerror=()=>{lmDB=null;no(r.error)};r.onblocked=()=>{lmDB=null;no(new Error('IndexedDB blocked'))}}));
 const lmTx=(m,f)=>lmOpen().then(db=>new Promise((ok,no)=>{const t=db.transaction('maps',m),q=f(t.objectStore('maps'));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)}));
 const lmKey=n=>'local:'+n,lmName=u=>u.slice(6);
 const lmNames=()=>[...new Set([...Object.keys(LM),...Object.keys(LH)])].sort();
@@ -500,7 +500,8 @@ function timeRule(L_){const au=L_.filter(l=>!l.man);if(!au.length)return L_;
   const tgt=T-L_.filter(l=>l.man).reduce((s,l)=>s+l.min,0),fl=au.map(l=>Math.floor(l.min));let r=Math.round(tgt-fl.reduce((s,x)=>s+x,0));
   au.map((l,k)=>[l.min-fl[k],k]).sort((x,y)=>y[0]-x[0]).forEach(([,k])=>{if(r>0){fl[k]++;r--}});
   au.forEach((l,k)=>l.min=fl[k]);return L_}
-function save(){S.cfg={url:$('tileUrl').value,tms:$('tms').checked,kt:$('kt').value};
+let dfReversing=false;
+function save(){if(dfReversing)return;S.cfg={url:$('tileUrl').value,tms:$('tms').checked,kt:$('kt').value};
   S.ui.off=$('offl').checked;
   try{localStorage.setItem('routeS',JSON.stringify(S))}catch(e){}
   navigator.serviceWorker?.controller?.postMessage({offline:S.ui.off});}
@@ -574,18 +575,21 @@ const lkey=(a,b)=>[wkey(a),wkey(b)].sort().join('|'); // leg A-B == leg B-A
 const wkey=p=>(+p.lat).toFixed(4)+','+(+p.lon).toFixed(4); // NAVIGATION: same position = same waypoint, drawn once
 function drawRoutes(g,ro){const ca=(S.ui.route||'main')==='alt';g._cur=new Set(showR(ca)?S.pts.map(wkey):[]);g._curL=new Set(showR(ca)?S.pts.slice(1).map((b,i)=>lkey(S.pts[i],b)):[]);if(showR(!ca))withAlt(()=>render(g,ro,true)); // other route stays draggable on screen
   return render(showR(ca)?g:L.layerGroup(),ro)}
-function draw(){syncLock();fixTypes();syncEnds();grp.clearLayers();const r=drawRoutes(grp,editLocked());snap();list(r.L_,r.tot,r.tmin);save();prUpd();terrain();withAlt(terrain)}
+function draw(){if(dfReversing)return;syncLock();fixTypes();syncEnds();grp.clearLayers();const r=drawRoutes(grp,editLocked());snap();list(r.L_,r.tot,r.tmin);save();prUpd();terrain();withAlt(terrain)}
 // ---- leg ALT from terrain: highest ground along the leg (AWS Terrarium DEM, z12 ~30 m), round up to 100 ft, + 500 ft ----
-const ELV={},ELP={},DEM={};const ekey=(a,b)=>[LA(a),LO(a),LA(b),LO(b)].join(',');
+const ELV={},ELP={},DEM=new Map();const ekey=(a,b)=>[LA(a),LO(a),LA(b),LO(b)].join(',');
 function autoAlt(a,b){const f=b&&(ELV[ekey(a,b)]??ELV[ekey(b,a)]);return f==null?null:String(Math.ceil(f/100)*100+500)}
 function legAlt(a,b,o){return has(o.alt)?o.alt:autoAlt(a,b)??a.alt}
 const elevPM=(window.CONFIG&&CONFIG.ELEV_URL&&window.pmtiles)?new pmtiles.PMTiles(CONFIG.ELEV_URL):null;
 let elevMaxZ=10;const elevHdr=elevPM?elevPM.getHeader().then(h=>{if(h&&h.maxZoom)elevMaxZ=h.maxZoom}).catch(()=>{}):Promise.resolve();
-function demDecode(blob){return createImageBitmap(blob).then(bm=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');g.drawImage(bm,0,0);return g.getImageData(0,0,256,256).data})}
-function demTile(z,x,y){const k=z+'/'+x+'/'+y;return DEM[k]||(DEM[k]=(async()=>{
-  if(elevPM){try{await elevHdr;if(z<=elevMaxZ){const r=await elevPM.getZxy(z,x,y);if(r&&r.data)return await demDecode(new Blob([r.data],{type:'image/png'}))}}catch(e){}}
-  const r=await fetch('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+k+'.png');if(!r.ok)throw 0;return await demDecode(await r.blob());
-})().catch(()=>{delete DEM[k];return null}))}
+let demCv=null,demCtx=null;
+function demDecode(blob){return createImageBitmap(blob).then(bm=>{try{if(!demCv){demCv=document.createElement('canvas');demCv.width=demCv.height=256;demCtx=demCv.getContext('2d',{willReadFrequently:true})}demCtx.drawImage(bm,0,0);return new Uint8ClampedArray(demCtx.getImageData(0,0,256,256).data)}finally{if(bm&&bm.close)bm.close()}})}
+function demTile(z,x,y){const k=z+'/'+x+'/'+y;if(DEM.has(k)){const v=DEM.get(k);DEM.delete(k);DEM.set(k,v);return v}
+  const p=(async()=>{
+    if(elevPM){try{await elevHdr;if(z<=elevMaxZ){const r=await elevPM.getZxy(z,x,y);if(r&&r.data)return await demDecode(new Blob([r.data],{type:'image/png'}))}}catch(e){}}
+    const r=await fetch('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+k+'.png');if(!r.ok)throw 0;return await demDecode(await r.blob());
+  })().catch(()=>{DEM.delete(k);return null});
+  DEM.set(k,p);if(DEM.size>96)DEM.delete(DEM.keys().next().value);return p}
 const PROF={},DEMX={};
 async function legMaxFt(a,b){const z=12,n=2**z,m=Math.max(2,Math.ceil(legCalc(a,b).nm*1852/60));let mx=-1e9,ok=0;const pr=[],bin=Math.max(1,Math.round(m/200));let bm=-1e9;
   if(elevPM)await elevHdr;const zs=elevPM?[...new Set([Math.min(z,elevMaxZ),11,10].filter(v=>v<=elevMaxZ))]:[z,11,10];
@@ -988,7 +992,7 @@ async function elvDl(){if(elvRun){elvRun.stop=1;return}
   $('elvInfo').textContent=st.stop?`หยุดแล้ว: เก็บ ${done-bad}/${N} ชิ้น`:`เก็บ Elevation แล้ว ${done-bad}/${N} ชิ้น${bad?` (ไม่สำเร็จ ${bad} ชิ้น กดอีกครั้งเพื่อโหลดส่วนที่ขาด)`:''} · ใช้ได้ตอนไม่มีเน็ต`;cacheInfo()}
 async function clearCache(){if(!confirm('ลบแผนที่ที่เก็บไว้ offline ทั้งหมด?'))return;await caches.delete('tiles');cacheInfo()}
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
-  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{swReg=r;return navigator.serviceWorker.ready}).then(()=>{save();setInterval(()=>{if(!document.hidden)cacheInfo()},5000)}).catch(()=>{});
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{swReg=r;return navigator.serviceWorker.ready}).then(()=>{save();cacheInfo();setInterval(()=>{if(!document.hidden)cacheInfo()},30000)}).catch(()=>{});
   navigator.serviceWorker.addEventListener('controllerchange',()=>save());} // new worker took over: send it the offline setting
 // ---- new version check: a home-screen app resumes without reloading, so ask the server on start/resume ----
 // compares the ETag of index.html; when it changed, reload right away if the app was in the background, else show a tap-to-update bar
@@ -1061,9 +1065,10 @@ function slSig(){const P=slRoute();return P.map(p=>p.lat+','+p.lon).join(';')+'|
 function slLoad(){let o={};try{o=JSON.parse(localStorage.getItem('slideF'))||{}}catch(e){}return o}
 function slSave(){const o={sig:slSig()};SL_F.forEach(k=>o[k]=$('sl_'+k).value);try{localStorage.setItem('slideF',JSON.stringify(o))}catch(e){}}
 function slFill(all){const a=slAuto();Object.keys(a).forEach(k=>$('sl_'+k).value=a[k]);if(all)$('sl_alt').value=slAltV();slSave();return buildSlide()}
+function closeSlide(){const cv=$('slC');if(cv){cv.width=cv.height=0}$('sld')?.remove()}
 async function openSlide(){if(S.pts.length<2)return alert('ต้องมี waypoint อย่างน้อย 2 จุดก่อนทำ SLIDE');
   if(!$('sld')){document.body.insertAdjacentHTML('beforeend',`<div id="sld"><div class="sbox">
-    <div class="shd"><b>SLIDE · MISSION OVERVIEW</b><button onclick="$('sld').remove()">✕</button></div>
+    <div class="shd"><b>SLIDE · MISSION OVERVIEW</b><button onclick="closeSlide()">✕</button></div>
     <div class="sfm">${[['ttl','หัวเรื่อง (ว่าง = เส้นทางบิน)'],['route','เส้นทางบิน'],['dist','ระยะทาง (NM)'],['alt','ความสูงบิน (ft)'],['msa','MSA (ft)'],['speed','ความเร็ว (kt)'],['ete','ใช้เวลา (นาที)'],['code','ICAO (DEP - DEST)']]
       .map(([k,t])=>`<label class="${k==='route'||k==='ttl'?'w':''}">${t}<input id="sl_${k}" onchange="slSave()"></label>`).join('')}</div>
     <div class="sbt"><button class="pri" onclick="slSave();buildSlide()">อัปเดต</button><button onclick="slPng()">บันทึก PNG</button><button onclick="slShare()">แชร์</button><button onclick="slFill(true)">ค่าเริ่มต้น</button></div>
@@ -1096,7 +1101,9 @@ async function slMap(c,X,Y,W,H,fitW,rtOpt){if(!window.html2canvas)await loadJS('
   const mkMap=async(ll,zm)=>{const m=L.map(box,{preferCanvas:false,renderer:L.svg({padding:0}),zoomControl:false,attributionControl:false,zoomSnap:0,fadeAnimation:false,zoomAnimation:false,markerZoomAnimation:false,
       dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false});
     m.setView(ll,zm,{animate:false});
-    const src=tileSrc(),outputScale=Math.hypot(c.getTransform().a,c.getTransform().b),lay=new HiRes({src,density:Math.max(outputScale*W/bw,src.native?Math.pow(2,src.max-zm):0)});lay.addTo(m);
+    const src=tileSrc(),outputScale=Math.hypot(c.getTransform().a,c.getTransform().b),outDens=outputScale*W/bw,natDens=src.native?Math.pow(2,src.max-zm):0;
+    const density=Math.min(Math.max(outDens,natDens),Math.max(outDens*2,4));
+    const lay=new HiRes({src,density});lay.addTo(m);
     if(S.ui.airports){await apLoad();apDraw(L.layerGroup().addTo(m),false)}
     const st=S.ui.style;if(!paper)S.ui.style='cp';const sh=shSet(),om=sh.main,oa=sh.alt;sh.main=rt?rt==='main':sm||!sa;sh.alt=rt?rt==='alt':sa;try{drawRoutes(L.layerGroup().addTo(m),true)}finally{sh.main=om;sh.alt=oa;S.ui.style=st}
     await tilesReady(lay);return {m,outputScale}};
@@ -1108,7 +1115,8 @@ async function slMap(c,X,Y,W,H,fitW,rtOpt){if(!window.html2canvas)await loadJS('
     {const br=box.getBoundingClientRect(),U=[0,0,bw,bh],pd=24;box.querySelectorAll('.leaflet-marker-pane *').forEach(e=>{const r=e.getBoundingClientRect();if(!r.width||!r.height)return;
         U[0]=Math.min(U[0],r.left-br.left-pd);U[1]=Math.min(U[1],r.top-br.top-pd);U[2]=Math.max(U[2],r.right-br.left+pd);U[3]=Math.max(U[3],r.bottom-br.top+pd)});
       let nw=U[2]-U[0],nh=U[3]-U[1];if(nw>bw+1||nh>bh+1){if(nw/nh<W/H)nw=nh*W/H;else nh=nw*H/W;
-        const ll=m.containerPointToLatLng([(U[0]+U[2])/2,(U[1]+U[3])/2]),zm=m.getZoom();
+        const ll=m.containerPointToLatLng([(U[0]+U[2])/2,(U[1]+U[3])/2]);let zm=m.getZoom();
+        if(nw>MAXW){const k=MAXW/nw;zm+=Math.log2(k);nh*=k;nw=MAXW}
         m.remove();m=null;bw=nw;bh=nh;box.style.width=Math.round(bw)+'px';box.style.height=Math.round(bh)+'px';
         res=await mkMap(ll,zm);m=res.m}}
     c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
@@ -1116,7 +1124,8 @@ async function slMap(c,X,Y,W,H,fitW,rtOpt){if(!window.html2canvas)await loadJS('
       (cv,p)=>c.drawImage(cv,X+p.x*W,Y+p.y*H,p.w*W,p.h*H))}
   finally{if(m)m.remove();box.remove()}
   c.lineWidth=2;c.strokeStyle='#9a9a9a';c.strokeRect(X,Y,W,H)}
-async function buildSlide(){const cv=$('slC');if(!cv)return;cv.dataset.ready='';const pv=$('slPv'),st=$('slSt');if(st){st.textContent='กำลังสร้าง…';st.style.display=''}if(pv)pv.style.display='none';try{const c=cv.getContext('2d');c.setTransform(3,0,0,3,0,0);await slFontReady();slDetect(c);
+let slBusy=false;
+async function buildSlide(){const cv=$('slC');if(!cv||slBusy)return;slBusy=true;cv.dataset.ready='';const pv=$('slPv'),st=$('slSt');if(st){st.textContent='กำลังสร้าง…';st.style.display=''}if(pv)pv.style.display='none';try{const c=cv.getContext('2d');c.setTransform(3,0,0,3,0,0);await slFontReady();slDetect(c);
   if(!slBg)slBg=await slImg('icons/slide-bg.jpg');
   if(slBg)c.drawImage(slBg,0,0,1600,900);
   else{c.fillStyle='#ececec';c.fillRect(0,0,1600,900);c.fillStyle='#bfc3c7';c.fillRect(0,0,1600,110);slTxt(c,'MISSION OVERVIEW',800,57,46);
@@ -1132,7 +1141,7 @@ async function buildSlide(){const cv=$('slC');if(!cv)return;cv.dataset.ready='';
   bx(X,y,W,DB,ND);rows.forEach(([l,val,u],i)=>{const yy=y+8+i*RH+RH/2;slTxt(c,l,X+22,yy,21,{al:'l'});slTxt(c,val?val+(num(val)?' '+u:''):'-',X+W*.37,yy,21,{al:'l'})});y+=DB;
   bx(X,y,W,BB,ND);slTxt(c,'เส้นทางบิน : '+(v('code')||'-'),X+22,y+BB/2,21,{al:'l'});
   [y0+HH,y0+HH+RB,y0+HH+RB+DB].forEach(LN);c.lineWidth=2;c.strokeStyle='#fff';c.strokeRect(X+1,y0+1,W-2,TH-2); // thin white dividers + frame
-  await slMap(c,30,190,770,520);cv.dataset.ready='1';if(pv){pv.src=cv.toDataURL('image/png');pv.style.display='block'}if(st)st.style.display='none'}catch(e){if(st){st.textContent='สร้างไม่สำเร็จ';st.style.display=''}alert('สร้าง SLIDE ไม่สำเร็จ: '+e.message)}}
+  await slMap(c,30,190,770,520);cv.dataset.ready='1';if(pv){pv.src=cv.toDataURL('image/png');pv.style.display='block'}if(st)st.style.display='none'}catch(e){if(st){st.textContent='สร้างไม่สำเร็จ';st.style.display=''}alert('สร้าง SLIDE ไม่สำเร็จ: '+e.message)}finally{slBusy=false}}
 function slName(){const [d,e]=($('sl_code').value||'').split('-').map(s=>s.trim().toUpperCase().replace(/[^A-Z0-9]/g,''));return `MissionOverview_${d||'DEP'}_${e||'DEST'}.png`}
 const slBlob=()=>new Promise((ok,no)=>{try{if(!$('slC')?.dataset.ready)throw new Error('กรุณารอให้สร้าง SLIDE สำเร็จก่อน');$('slC').toBlob(b=>b?ok(b):no(new Error('blob')),'image/png')}catch(e){no(e)}});
 async function slPng(){try{dlBlob(slName(),await slBlob())}catch(e){alert('บันทึก PNG ไม่ได้: '+e.message)}}
@@ -1149,11 +1158,11 @@ function dfPlanDefs(){const alt=S.alt&&S.alt.length>1,d=[{rev:false,rt:'main',ta
   if(alt)d.push({rev:true,rt:'alt',tag:'ขากลับ เส้นทางสำรอง'});
   return d}
 async function dfWithRev(rev,fn){if(!rev)return await fn();
-  const oPts=S.pts,oAlt=S.alt;S.pts=JSON.parse(JSON.stringify(oPts));S.alt=oAlt?JSON.parse(JSON.stringify(oAlt)):null;
+  const oPts=S.pts,oAlt=S.alt;S.pts=JSON.parse(JSON.stringify(oPts));S.alt=oAlt?JSON.parse(JSON.stringify(oAlt)):null;dfReversing=true;
   try{[S.pts,S.alt].forEach(a=>(a||[]).forEach(p=>{const m=/^CP(\d+)$/.exec(p.type);if(m&&!p.cpn)p.cpn=+m[1]}));
     revPts();if(S.alt&&S.alt.length>1){[S.pts,S.alt]=[S.alt,S.pts];revPts();[S.pts,S.alt]=[S.alt,S.pts]}
     fixTypes();return await fn()}
-  finally{S.pts=oPts;S.alt=oAlt}}
+  finally{S.pts=oPts;S.alt=oAlt;dfReversing=false}}
 function openDraft(){if(S.pts.length<2)return alert('ต้องมี waypoint อย่างน้อย 2 จุดก่อนทำดราฟแผน');
   const alt=S.alt&&S.alt.length>1,nPg=alt?8:4;
   if($('dft'))$('dft').remove();
@@ -1314,14 +1323,15 @@ function prPages(){const c=prCfg(),ll=[];c.rot=prRot();const ur=c.rot*Math.PI/18
   const W=c.pw*k,H=c.ph*k,sx=(c.pw-c.ov-0.6)*k,sy=(c.ph-c.ov-0.6)*k;
   const x0=Math.min(...xs)-pad,x1=Math.max(...xs)+pad,y0=Math.min(...ys)-pad,y1=Math.max(...ys)+pad;
   const nc=Math.max(1,Math.ceil((x1-x0-W)/sx)+1),nr=Math.max(1,Math.ceil((y1-y0-H)/sy)+1);
+  if(nc*nr>250)return {c,pages:[],nr,nc,tooMany:true};
   const ox=(x0+x1)/2-(W+(nc-1)*sx)/2,oy=(y0+y1)/2+(H+(nr-1)*sy)/2,pages=[];
   const off=S.prOff||{};
   for(let r=0;r<nr;r++)for(let q=0;q<nc;q++){const o=off[r+'_'+q]||[0,0],gx=ox+W/2+q*sx,gy=oy-H/2-r*sy,m=U(gx,gy);
     const pm=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>{const t=U(gx+a*W/2,gy+b*H/2);return L.point(t.x+o[0],t.y+o[1])}); // sheet corners (mercator m)
     pages.push({r,c:q,W,H,pm,center:MERC.unproject(L.point(m.x+o[0],m.y+o[1])),poly:pm.map(t=>MERC.unproject(t))})}
   return {c,pages,nr,nc}}
-function prUpd(){if(!$('pS'))return;const {c,pages,nr,nc}=prPages();
-  $('pInfo').textContent=pages.length?`${pages.length} แผ่น (${nr} แถว × ${nc} คอลัมน์) · ${c.paper} ${c.land?'แนวนอน':'แนวตั้ง'} · 1:${c.S.toLocaleString()}${c.f!==100?` (1:${c.base.toLocaleString()} × ${c.f}%)`:''} · 1 แผ่น ≈ ${(c.pw*c.S/1e6).toFixed(1)}×${(c.ph*c.S/1e6).toFixed(1)} กม.${c.rot?` · เอียง ${c.rot}°`:''}`:'ยังไม่มีเส้นทาง';$('pRot').classList.toggle('on',!!S.ui.prRot);
+function prUpd(){if(!$('pS'))return;const {c,pages,nr,nc,tooMany}=prPages();
+  $('pInfo').textContent=tooMany?`แผ่นมากเกินไป (${(nr*nc).toLocaleString()} แผ่น) กรุณาปรับมาตราส่วน`:pages.length?`${pages.length} แผ่น (${nr} แถว × ${nc} คอลัมน์) · ${c.paper} ${c.land?'แนวนอน':'แนวตั้ง'} · 1:${c.S.toLocaleString()}${c.f!==100?` (1:${c.base.toLocaleString()} × ${c.f}%)`:''} · 1 แผ่น ≈ ${(c.pw*c.S/1e6).toFixed(1)}×${(c.ph*c.S/1e6).toFixed(1)} กม.${c.rot?` · เอียง ${c.rot}°`:''}`:'ยังไม่มีเส้นทาง';$('pRot').classList.toggle('on',!!S.ui.prRot);
   $('pFi').textContent=c.f!==100?'= 1:'+c.S.toLocaleString():'';
   S.pr={S:$('pS').value,F:$('pF').value,P:$('pP').value,O:$('pO').value,ov:$('pOv').value,m:$('pM').value,lb:$('pLb').checked};save();
   pgGrp.clearLayers();if(!prShow)return;
@@ -1383,9 +1393,9 @@ function tileSrc(){const u=$('tileUrl').value;
   if(/\.pmtiles$/i.test(u)&&pmSrc&&pmSrc.u===u)return pmTileSrc(pmSrc);
   const tms=$('tms').checked&&u!==OSM&&u!==SAT;
   return {max:u===OSM?19:u===SAT?18:16,min:0,get:(z,x,y)=>Promise.resolve(L.Util.template(u,{z,x,s:'a',y:tms?(1<<z)-1-y:y}))}}
-const rasterDensity=(src,z)=>Math.max(EXPORT_DPI/96,src.native?Math.pow(2,src.max-z):0);
+const rasterDensity=(src,z)=>Math.max(EXPORT_DPI/96,src.native?Math.min(8,Math.pow(2,src.max-z)):0);
 const HiRes=L.GridLayer.extend({options:{keepBuffer:0,updateWhenIdle:true},
-  _setView(center,z,noPrune,noUpdate){const s=this.options.src,d=typeof this.options.density==='function'?this.options.density():this.options.density||1;
+  _setView(center,z,noPrune,noUpdate){this._failed=false;const s=this.options.src,d=typeof this.options.density==='function'?this.options.density():this.options.density||1;
     const detail=Math.ceil(z+Math.log2(d)-1e-9)-Math.round(z);
     if(this._detail!==detail){if(this._tiles)this._invalidateAll();this._detail=detail}
     this.options.tileSize=256/Math.pow(2,detail);this.options.maxNativeZoom=s.max-detail;this.options.minNativeZoom=s.min-detail;
@@ -1397,7 +1407,7 @@ const HiRes=L.GridLayer.extend({options:{keepBuffer:0,updateWhenIdle:true},
       if(!this._map||!img._live){if(s.startsWith('blob:'))URL.revokeObjectURL(s);return}
       if(s.startsWith('blob:'))img._blob=s;img.onload=()=>fin();img.onerror=()=>{img.style.display='none';fin(new Error('โหลดภาพแผนที่ไม่สำเร็จ'))};img.src=s;
     }).catch(e=>{img.style.display='none';if(img._live)fin(e)});return img},
-  _removeTile(k){const img=this._tiles[k]?.el;if(img)img._live=false;L.GridLayer.prototype._removeTile.call(this,k);if(img?._blob)URL.revokeObjectURL(img._blob)}});
+  _removeTile(k){const img=this._tiles[k]?.el;if(img){img._live=false;img.onload=img.onerror=null;img.src=L.Util.emptyImageUrl}L.GridLayer.prototype._removeTile.call(this,k);if(img?._blob)URL.revokeObjectURL(img._blob)}});
 function tilesReady(l){return new Promise((ok,no)=>{const finish=()=>{clearTimeout(t);l.off('load',finish);l._failed?no(new Error('โหลดแผนที่ไม่ครบ กรุณาลองอีกครั้ง')):ok()};
   const t=setTimeout(()=>{l.off('load',finish);no(new Error('โหลดแผนที่นานเกินไป กรุณาลองอีกครั้ง'))},90000);l.on('load',finish);if(!l.isLoading())finish()})}
 // Slice large captures: retain native PMTiles detail without exceeding Safari's per-canvas limit.
@@ -1414,7 +1424,7 @@ async function captureParts(el,scale,onclone,consume){await document.fonts.ready
   return {w:W,h:H,parts}}
 const pageImages=p=>p.parts.map(t=>`<img src="${t.u}" style="position:absolute;left:${t.x*100}%;top:${t.y*100}%;width:${t.w*100}%;height:${t.h*100}%;box-shadow:none">`).join('');
 // build off-screen sheet pages (#prt .pg) and wait for their tiles; returns config or null
-async function buildPages(onPage){const {c,pages,nr,nc}=prPages();if(!pages.length){alert('ยังไม่มีเส้นทาง');return null}
+async function buildPages(onPage){const {c,pages,nr,nc,tooMany}=prPages();if(tooMany){alert(`แผ่นมากเกินไป (${(nr*nc).toLocaleString()} แผ่น) กรุณาปรับมาตราส่วน`);return null}if(!pages.length){alert('ยังไม่มีเส้นทาง');return null}
   if(pages.length>40&&!confirm(pages.length+' แผ่น ใช้เวลาโหลดนาน ต่อหรือไม่?'))return null;
   if(S.ui.airports)await apLoad();
   if(pmSrc&&pmSrc.hdr)await pmSrc.hdr;
@@ -1445,8 +1455,8 @@ async function buildPages(onPage){const {c,pages,nr,nc}=prPages();if(!pages.leng
   return {c,n:pages.length}}
 const loadJS=u=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=()=>no(new Error(u));document.head.appendChild(s)});
 // PREVIEW: build + rasterise every sheet once, show them, then save PDF / print from the preview
-let PV=null;
-async function previewPages(mode){try{
+let PV=null,pvBusy=false;
+async function previewPages(mode){if(pvBusy)return;pvBusy=true;try{
   if(!window.jspdf)await loadJS('lib/jspdf.umd.min.js');if(!window.html2canvas)await loadJS('lib/html2canvas.min.js');
   const imgs=[];let r;
   try{r=await buildPages(async(pg,i,density)=>{$('pInfo').textContent=`สร้างตัวอย่าง แผ่น ${i+1}...`;
@@ -1459,7 +1469,7 @@ async function previewPages(mode){try{
     <div class="pbt"><button class="${mode=='pdf'?'pri':''}" onclick="pvPDF()">บันทึก PDF</button><button class="${mode=='print'?'pri':''}" onclick="pvPrint()">พิมพ์</button><button onclick="pvClose()">ยกเลิก</button></div>
     <div class="nah">ทิศเหนือ: คลิกบนแผ่นเพื่อวาง/ย้ายสัญลักษณ์ · คลิกซ้ำที่เดิมเพื่อลบ · <a href="#" onclick="naAll(1);return false">ใส่ทุกแผ่น</a> · <a href="#" onclick="naAll(0);return false">ลบทั้งหมด</a></div>
     <div class="pgs">${imgs.map((p,k)=>`<figure><div class="pw" onclick="naClick(event,${k})" style="aspect-ratio:${c.pw}/${c.ph+c.ft}">${pageImages(p)}</div><figcaption>แผ่น ${k+1}</figcaption></figure>`).join('')}</div></div>`;
-  d.style.display='flex'}catch(e){alert('สร้างตัวอย่างไม่สำเร็จ: '+e.message);$('pInfo').textContent='สร้างตัวอย่างไม่สำเร็จ'}}
+  d.style.display='flex'}catch(e){alert('สร้างตัวอย่างไม่สำเร็จ: '+e.message);$('pInfo').textContent='สร้างตัวอย่างไม่สำเร็จ'}finally{pvBusy=false}}
 // ---- north arrow (สัญลักษณ์ทิศเหนือ): placed per sheet in the preview, turned to true north of a tilted sheet ----
 const NA_MM=36,naSvg=()=>'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-70 -70 140 140" width="200" height="200"><g transform="rotate(${-(PV&&PV.c.rot||0)})">
  <circle cx="0" cy="0" r="22" fill="none" stroke="#000" stroke-width="8"/><circle cx="0" cy="0" r="22" fill="none" stroke="#fff" stroke-width="3" stroke-dasharray="20 14.5"/>
@@ -1476,7 +1486,7 @@ async function naImage(){
   const ar=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=naSvg()});
   const cv=document.createElement('canvas');cv.width=cv.height=Math.ceil(NA_MM*EXPORT_DPI/25.4);cv.getContext('2d').drawImage(ar,0,0,cv.width,cv.height);
   const u=cv.toDataURL('image/png');cv.width=cv.height=0;return u}
-function pvClose(){const d=$('pvw');if(d){d.style.display='none';d.innerHTML=''}PV=null;prUpd()}
+function pvClose(){const d=$('pvw');if(d){d.style.display='none';d.innerHTML=''}$('prt').innerHTML='';PV=null;prUpd()}
 async function pvPDF(){if(!PV)return;const {c,imgs,na}=PV,ar=na.some(Boolean)?await naImage():null;
   const pdf=new jspdf.jsPDF({unit:'mm',format:c.paper.toLowerCase(),orientation:c.land?'l':'p',compress:true});
   imgs.forEach((p,i)=>{if(i)pdf.addPage();p.parts.forEach(t=>pdf.addImage(t.u,'PNG',c.m+t.x*c.pw,c.m+t.y*(c.ph+c.ft),t.w*c.pw,t.h*(c.ph+c.ft),undefined,'FAST'));
@@ -1487,7 +1497,7 @@ async function pvPrint(){if(!PV)return;const {c,imgs,na}=PV;prMaps.forEach(m=>m.
   await Promise.all([...$('prt').querySelectorAll('img')].map(i=>i.decode?i.decode():new Promise((ok,no)=>{i.onload=ok;i.onerror=no})));
   $('pInfo').textContent=`พิมพ์ ${imgs.length} แผ่น`;document.body.classList.add('prtmode');setTimeout(()=>window.print(),300)}
 const exportPDF=()=>previewPages('pdf');
-addEventListener('afterprint',()=>{document.body.classList.remove('prtmode');prUpd()});
+addEventListener('afterprint',()=>{document.body.classList.remove('prtmode');$('prt').innerHTML='';prUpd()});
 // ---- init ----
 // ?map=<url>: a link can point the app at any map server and the choice is then saved, so a map from a site the app
 // does not already use (this site, CONFIG.MAP_URL / CONFIG.MAPS) is opened only after the user agrees.
