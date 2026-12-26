@@ -16,7 +16,7 @@ exports KML/KMZ/GPX/CSV, an 8-page draft plan (**DOC PLAN**: Word/PDF/PNG with p
 ```
 index.html            whole app: CSS (lines ~6-206) + HTML (~207-340) + JS (~211-1379). Long minified-style lines.
 config.js             window.CONFIG: MAP_URL, MAPS[] (map dropdown), COWORK_URL, DEFAULT_KT, PASS_HASH
-sw.js                 service worker: app shell + tile cache (OSM, Esri, DEM, PMTiles ranges). APP='app-v18'
+sw.js                 service worker: app shell + tile cache (OSM, Esri, DEM, PMTiles ranges). APP='app-v19'
 manifest.webmanifest  PWA manifest; icon.svg, icon-192/512.png
 lib/                  leaflet, pmtiles, jszip, jspdf, html2canvas (lazy), fonts/ (Sarabun woff2)
 icons/slide-bg.jpg    SLIDE background
@@ -89,7 +89,7 @@ README.md             user guide (Thai)
 - Export Map: true scale (1:50k–1:1M), A4/A3, draggable sheets, **ตามแนวเส้นทางบิน** (route-aligned tilted sheets following the shown route), preview dialog with clickable **North arrow** per sheet (`naClick`/`naImgs`), **บันทึก PDF** and **พิมพ์** (sidebar Print button removed).
 - **DOC PLAN**: 8-page A4 draft flight plan (4 pages if no alternate route) in Word `.docx` / PDF / PNG (iOS Share Sheet files-only), covering outbound primary (map + table), outbound alternate (map + table), return primary (map + table), and return alternate (map + table). Shows a preview modal (`#dfp`) of all pages before saving; maps use paper-view scale & current style; tables have CP/HDG/DIST/TIME/ALT, DDM/MGRS coordinates and auto NOTE (PZ/LZ freqs from `AD.txt`, `RADAR OSCAR CONTROL`, or `DIAMOND UHF 236.000`).
 - **SLIDE**: 16:9 Mission Overview PNG (map rendered in `cp` style matching shown primary/alternate routes + table template following the shown route, or primary route if both are shown).
-- PWA install, offline cache of viewed areas (`sw.js` `app-v18` persists offline toggle), auto update, iOS full-screen `--app-h`.
+- PWA install, offline cache of viewed areas (`sw.js` `app-v19` persists offline toggle), auto update, iOS full-screen `--app-h`.
 - Map login: app opens freely on OSM; JOG 1:250k / TPC 1:500k (`CONFIG.MAPS`) appear only after "🔑 LOGIN" (MAP section, before IMPORT MAP).
   Modal `#lock` (`f2cpOpen`), one shared password, SHA-256 in `config.js` `PASS_HASH` ("" = off; new hash: Console `f2cpHash("pw")`).
   Asked every app open; first login registers a local passkey (`f2cpPk`) for Face ID / fingerprint. `f2cpProt` blocks JOG/TPC while locked; `f2cpMaps` adds them after login. Not real security (public site).
