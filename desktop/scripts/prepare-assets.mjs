@@ -17,6 +17,7 @@ const skipDownload = args.has('--skip-download');
 const force = args.has('--force');
 
 const DATABASE_BASE = process.env.DATABASE_URL || 'https://spidersqdn.github.io/DataBase';
+const AIRNAVFLOW_MAP_BASE = process.env.AIRNAVFLOW_MAP_BASE || 'https://spidersqdn.github.io/AirNavFlow/map';
 const MAP_BASE = process.env.FALCON_MAP_BASE || (process.env.DATABASE_URL ? `${DATABASE_BASE}/FalCon2CP` : 'https://github.com/Spidersqdn/FalCon2CP/releases/download/falcon2cp-maps');
 
 const WEB_FILES = [
@@ -34,7 +35,7 @@ const COWORK_FILES = ['AP.txt', 'AD.txt', 'สนามบิน ทบ.txt', 'p
 const MAP_DOWNLOADS = [
   { url: `${MAP_BASE}/map250k.pmtiles`, dest: path.join(resDir, 'maps', 'map250k.pmtiles') },
   { url: `${MAP_BASE}/map500k.pmtiles`, dest: path.join(resDir, 'maps', 'map500k.pmtiles') },
-  { url: `${DATABASE_BASE}/AirNavFlow/elevation.pmtiles`, dest: path.join(resDir, 'data', 'elevation.pmtiles') }
+  { url: `${AIRNAVFLOW_MAP_BASE}/elevation.pmtiles`, dest: path.join(resDir, 'data', 'elevation.pmtiles') }
 ];
 
 function gitShortSha() {
@@ -71,22 +72,37 @@ function copyWebApp() {
   console.log(`[prepare-assets] Copied web app (${manifest.version}) -> ${webOut}`);
 }
 
-async function downloadFile(url, dest) {
+async function downloadFile(url, dest, attempts = 4) {
   if (!force && fs.existsSync(dest) && fs.statSync(dest).size > 0) {
     console.log(`[prepare-assets] Reusing existing ${path.relative(desktopDir, dest)}`);
     return;
   }
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  console.log(`[prepare-assets] Downloading ${url} ...`);
-  const res = await fetch(url, { redirect: 'follow' });
-  if (!res.ok || !res.body) {
-    throw new Error(`Failed to download ${url}: HTTP ${res.status}`);
+  let lastErr;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const tmp = `${dest}.part`;
+    try {
+      console.log(`[prepare-assets] Downloading ${url} (attempt ${attempt}/${attempts}) ...`);
+      const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(180000) });
+      if (!res.ok || !res.body) {
+        throw new Error(`Failed to download ${url}: HTTP ${res.status}`);
+      }
+      await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(tmp));
+      fs.renameSync(tmp, dest);
+      const mb = (fs.statSync(dest).size / 1048576).toFixed(1);
+      console.log(`[prepare-assets] Saved ${path.relative(desktopDir, dest)} (${mb} MB)`);
+      return;
+    } catch (err) {
+      lastErr = err;
+      try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch {}
+      if (attempt < attempts) {
+        const waitMs = 2000 * attempt;
+        console.warn(`[prepare-assets] Retry in ${waitMs}ms: ${err.message}`);
+        await new Promise((r) => setTimeout(r, waitMs));
+      }
+    }
   }
-  const tmp = `${dest}.part`;
-  await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(tmp));
-  fs.renameSync(tmp, dest);
-  const mb = (fs.statSync(dest).size / 1048576).toFixed(1);
-  console.log(`[prepare-assets] Saved ${path.relative(desktopDir, dest)} (${mb} MB)`);
+  throw lastErr;
 }
 
 async function main() {

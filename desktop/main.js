@@ -105,22 +105,41 @@ function getUserMapsDir() {
   return cachedUserMapsDir;
 }
 
+let stateCache = null;
+
 function readState() {
+  if (stateCache) {
+    return {
+      unlockedHash: stateCache.unlockedHash,
+      linkedMaps: stateCache.linkedMaps.map((m) => ({ ...m }))
+    };
+  }
   try {
     const raw = fs.readFileSync(stateFilePath(), 'utf8');
     const obj = JSON.parse(raw);
-    return {
+    stateCache = {
       unlockedHash: typeof obj.unlockedHash === 'string' ? obj.unlockedHash : '',
       linkedMaps: Array.isArray(obj.linkedMaps) ? obj.linkedMaps : []
     };
   } catch {
-    return { unlockedHash: '', linkedMaps: [] };
+    stateCache = { unlockedHash: '', linkedMaps: [] };
   }
+  return {
+    unlockedHash: stateCache.unlockedHash,
+    linkedMaps: stateCache.linkedMaps.map((m) => ({ ...m }))
+  };
 }
 
 function writeState(next) {
-  fs.mkdirSync(path.dirname(stateFilePath()), { recursive: true });
-  fs.writeFileSync(stateFilePath(), JSON.stringify(next, null, 2), 'utf8');
+  const target = stateFilePath();
+  const tmp = `${target}.tmp`;
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8');
+  fs.renameSync(tmp, target);
+  stateCache = {
+    unlockedHash: typeof next.unlockedHash === 'string' ? next.unlockedHash : '',
+    linkedMaps: Array.isArray(next.linkedMaps) ? next.linkedMaps.map((m) => ({ ...m })) : []
+  };
 }
 
 function readBaseWebConfig() {
@@ -269,7 +288,8 @@ function serveFileWithRange(req, res, filePath) {
     'Content-Type': contentType,
     'Accept-Ranges': 'bytes',
     'Cache-Control': 'no-cache',
-    'Access-Control-Allow-Origin': '*'
+    'ETag': `"${stat.size}-${Math.trunc(stat.mtimeMs)}"`,
+    'Access-Control-Allow-Origin': serverOrigin
   };
 
   if (rangeHeader) {
@@ -300,6 +320,7 @@ function serveFileWithRange(req, res, filePath) {
     if (req.method === 'HEAD') return res.end();
     const stream = fs.createReadStream(filePath, { start, end });
     stream.on('error', () => res.destroy());
+    res.on('close', () => { if (!stream.destroyed) stream.destroy(); });
     return stream.pipe(res);
   }
 
@@ -310,13 +331,14 @@ function serveFileWithRange(req, res, filePath) {
   if (req.method === 'HEAD') return res.end();
   const stream = fs.createReadStream(filePath);
   stream.on('error', () => res.destroy());
+  res.on('close', () => { if (!stream.destroyed) stream.destroy(); });
   return stream.pipe(res);
 }
 
 function handleHttpRequest(req, res) {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Origin': serverOrigin,
       'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
       'Access-Control-Allow-Headers': 'Range'
     });
@@ -439,11 +461,20 @@ function applyUpdateZipBuffer(zipBuffer) {
   const zip = new AdmZip(zipBuffer);
   const entries = zip.getEntries();
 
+  const targetDir = updatesRoot();
+  const stageDir = `${targetDir}.staging-${Date.now()}`;
+  const backupDir = `${targetDir}.backup-${Date.now()}`;
+  const stageRoot = path.resolve(stageDir);
+
   let hasIndex = false;
   for (const entry of entries) {
     const name = entry.entryName.replace(/\\/g, '/');
-    if (name.startsWith('/') || name.includes('..')) {
+    if (name.startsWith('/') || /^[a-zA-Z]:/.test(name) || name.includes('..')) {
       throw new Error('ไฟล์อัปเดตไม่ปลอดภัย (invalid path)');
+    }
+    const resolved = path.resolve(stageRoot, name);
+    if (resolved !== stageRoot && !resolved.startsWith(stageRoot + path.sep)) {
+      throw new Error('ไฟล์อัปเดตไม่ปลอดภัย (path escape)');
     }
     if (name === 'app/index.html') hasIndex = true;
   }
@@ -451,9 +482,6 @@ function applyUpdateZipBuffer(zipBuffer) {
     throw new Error('ไฟล์ .zip ไม่ใช่แพ็กเกจอัปเดตของ FalCon2CP (ไม่พบ app/index.html)');
   }
 
-  const targetDir = updatesRoot();
-  const stageDir = `${targetDir}.staging-${Date.now()}`;
-  const backupDir = `${targetDir}.backup-${Date.now()}`;
   fs.mkdirSync(stageDir, { recursive: true });
   try {
     zip.extractAllTo(stageDir, true);
@@ -461,10 +489,12 @@ function applyUpdateZipBuffer(zipBuffer) {
     fs.renameSync(stageDir, targetDir);
     if (fs.existsSync(backupDir)) fs.rmSync(backupDir, { recursive: true, force: true });
   } catch (err) {
-    if (fs.existsSync(stageDir)) fs.rmSync(stageDir, { recursive: true, force: true });
-    if (!fs.existsSync(targetDir) && fs.existsSync(backupDir)) {
-      fs.renameSync(backupDir, targetDir);
-    }
+    try { if (fs.existsSync(stageDir)) fs.rmSync(stageDir, { recursive: true, force: true }); } catch {}
+    try {
+      if (!fs.existsSync(targetDir) && fs.existsSync(backupDir)) {
+        fs.renameSync(backupDir, targetDir);
+      }
+    } catch {}
     throw err;
   }
 
@@ -525,12 +555,12 @@ function registerIpcHandlers() {
 
     if (copyMode) {
       const dstDir = getUserMapsDir();
-      fs.mkdirSync(dstDir, { recursive: true });
+      await fs.promises.mkdir(dstDir, { recursive: true });
       for (const src of pick.filePaths) {
         const base = path.basename(src);
         const dst = path.join(dstDir, base);
         if (path.resolve(src) !== path.resolve(dst)) {
-          fs.copyFileSync(src, dst);
+          await fs.promises.copyFile(src, dst);
         }
         added.push({
           name: base,
@@ -610,7 +640,7 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('desktop:checkOnlineUpdate', async () => {
-    const res = await fetch(UPDATE_PACK_URL, { redirect: 'follow' });
+    const res = await fetch(UPDATE_PACK_URL, { redirect: 'follow', signal: AbortSignal.timeout(30000) });
     if (!res.ok) {
       throw new Error(`ดาวน์โหลดไม่สำเร็จ (HTTP ${res.status})`);
     }
@@ -665,6 +695,10 @@ function createWindow() {
     }
   });
 
+  mainWin.on('closed', () => {
+    mainWin = null;
+  });
+
   mainWin.setMenuBarVisibility(false);
   mainWin.loadURL(`${serverOrigin}/index.html`);
 
@@ -682,14 +716,22 @@ app.whenReady().then(async () => {
   registerIpcHandlers();
   createWindow();
 
-  app.on('activate', () => {
+  app.on('activate', async () => {
+    if (!server || !server.listening) await startLocalServer();
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+}).catch((err) => {
+  dialog.showErrorBox('FalCon2CP Startup Error', String(err && err.message || err));
+  app.quit();
+});
+
+app.on('before-quit', () => {
+  if (server) {
+    try { server.close(); } catch {}
+    server = null;
+  }
 });
 
 app.on('window-all-closed', () => {
-  if (server) {
-    try { server.close(); } catch {}
-  }
   if (process.platform !== 'darwin') app.quit();
 });
