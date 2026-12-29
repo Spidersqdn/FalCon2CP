@@ -309,8 +309,8 @@ try{localStorage.removeItem('f2cpAuth')}catch(e){} // old builds remembered the 
    <label id="shPillL"><input type="checkbox" id="shPill" checked onchange="setSh('pill',this.checked)" style="width:auto"> SHOW LEG</label>
   </div>
   <div class="seg"><button id="mOn" onclick="setMode('map');draw()">On MAP</button><button id="mLL" onclick="setMode('ll');draw()">LAT/LONG</button></div>
-  <div id="llBox" style="display:none"><div class="sm">Lat / Lon แบบ องศา ลิปดา.ทศนิยม (ไม่ต้องใส่ N/E) เช่น 16 07.01 / 103 46.45</div>
-   <div class="row"><input id="fLat" placeholder="16 07.01" inputmode="decimal"><input id="fLon" placeholder="103 46.45" inputmode="decimal"></div></div>
+  <div id="llBox" style="display:none"><div class="sm">Lat / Lon แบบ องศา ลิปดา.ทศนิยม (เช่น 16 07.01 / 103 46.45) หรือวางจาก Google Maps เช่น (17.8990635, 102.1586898)</div>
+   <div class="row"><input id="fLat" placeholder="16 07.01" inputmode="decimal" oninput="llPaste(this)"><input id="fLon" placeholder="103 46.45" inputmode="decimal" oninput="llPaste(this)"></div></div>
   <div class="sm">ชื่อจุด / Remark</div><input id="fName" style="width:100%" placeholder="เช่น สนาม ฮ. พล.ร.6">
   <div class="row" style="margin-top:8px"><button class="pri" onclick="addFromForm()">Add ROUTE</button></div>
   <div class="sm" id="modeHint"></div>
@@ -781,7 +781,7 @@ function rdSet(i,s=''){const p=S.pts[i],a=(rdL[s]||[])[+$('rdAp'+s).value],rv=$(
   if(s)edOpen(i);else editLbl(i)}
 // waypoint list row: open the edit fields (and its Radial/DME airports)
 function edOpen(i,tog){const e=document.querySelectorAll('#wpl > li')[i]?.querySelector('.ed');if(!e)return;const on=tog?e.classList.toggle('on'):(e.classList.add('on'),true);if(on)rdFill(i,'_'+i)}
-function llSet(i,k,v){const x=parseCoord(v,k==='lat'?90:180);if(x===null)return alert('รูปแบบพิกัดไม่ถูกต้อง');const p=S.pts[i],oi=inOther(p),q=oi>=0?S.alt[oi]:null;[p,q].forEach(o=>{if(o)o[k]=x});draw();editLbl(i)}
+function llSet(i,k,v){const c=parseCoordPair(v),p=S.pts[i],oi=inOther(p),q=oi>=0?S.alt[oi]:null;if(c){[p,q].forEach(o=>{if(o){o.lat=c[0];o.lon=c[1]}});draw();editLbl(i);return}const x=parseCoord(v,k==='lat'?90:180);if(x===null)return alert('รูปแบบพิกัดไม่ถูกต้อง');[p,q].forEach(o=>{if(o)o[k]=x});draw();editLbl(i)}
 function delPt(i){const p=S.pts[i];if(!confirm('ลบจุด '+(p.type+' '+p.name).trim()+' ? (กด Undo เพื่อย้อนได้)'))return;resetBox(i-1);S.pts.splice(i,1);closeEd();draw()}
 // point type: PZ / LZ move the point to the start / end (the old PZ / LZ becomes a CP);
 // CP หลัก / CP สำรอง keep it as a CP on that route, moving it across routes (in import order) when needed
@@ -832,7 +832,7 @@ function revPts(){const n=S.pts.length;if(n<2)return;
   const f=S.pts[0],z=S.pts[n-1];if(kind(f.type)==='LZ'&&kind(z.type)==='PZ'){f.type='PZ'+f.type.slice(2);z.type='LZ'+z.type.slice(2);[f.lcol,z.lcol]=[z.lcol,f.lcol];const dc=[COL.PZ,COL.LZ].map(c=>c.toLowerCase());[f,z].forEach(p=>{if(p.lcol==null||dc.includes(String(p.lcol).toLowerCase()))delete p.lcol})}
 }
 function reverseRoute(){if(S.pts.length<2)return;[S.pts,S.alt].forEach(a=>(a||[]).forEach(p=>{const m=/^CP(\d+)$/.exec(p.type);if(m&&!p.cpn)p.cpn=+m[1]}));revPts();if(S.alt&&S.alt.length>1){[S.pts,S.alt]=[S.alt,S.pts];revPts();[S.pts,S.alt]=[S.alt,S.pts]}draw()}
-function setLL(i,k,v){const x=parseCoord(v,k==='lat'?90:180);if(x===null)return alert('รูปแบบพิกัดไม่ถูกต้อง');const p=S.pts[i],oi=inOther(p),q=oi>=0?S.alt[oi]:null;[p,q].forEach(o=>{if(o)o[k]=x});draw()}
+function setLL(i,k,v){const c=parseCoordPair(v),p=S.pts[i],oi=inOther(p),q=oi>=0?S.alt[oi]:null;if(c){[p,q].forEach(o=>{if(o){o.lat=c[0];o.lon=c[1]}});draw();return}const x=parseCoord(v,k==='lat'?90:180);if(x===null)return alert('รูปแบบพิกัดไม่ถูกต้อง');[p,q].forEach(o=>{if(o)o[k]=x});draw()}
 function resetBox(...ix){ix.forEach(k=>{const p=S.pts[k];if(p){delete p.boff;delete p.box;delete p.poff}})}
 function mv(i,d){if(i+d<0||i+d>=S.pts.length)return;resetBox(i-1,i,i+d-1,i+d);[S.pts[i],S.pts[i+d]]=[S.pts[i+d],S.pts[i]];draw()}
 function ins(i){const a=S.pts[i],b=S.pts[i+1];if(!b)return setMode('map');resetBox(i);
@@ -867,18 +867,26 @@ function mgrs(lat,lon){lat=+lat;lon=+lon;if(!(lat>=-80&&lat<=84))return '-';
 // label text; a custom text that starts with PZ / LZ / CPn follows the point's current type (CP renumbering)
 function lblTxt(p){return has(p.ltxt)?String(p.ltxt).replace(/^(PZ|LZ|CP\d*)(?=\s|$)/i,p.type):p.type+' '+p.name}
 function ddm(v){v=+v;const a=Math.abs(v);let d=Math.floor(a),m=+((a-d)*60).toFixed(2);if(m>=60){d++;m=0}return (v<0?'-':'')+d+' '+m.toFixed(2).padStart(5,'0')}
-function parseCoord(v,mx=180){v=String(v).trim().toUpperCase();if(!v)return null;
+function parseCoord(v,mx=180){v=String(v).trim().toUpperCase().replace(/^\(\s*|\s*\)$/g,'');if(!v)return null;
   const neg=/^[SW-]|[SW]$/.test(v),s=v.replace(/[NSEW°'"-]/g,' ').trim();if(!s)return null;
   let n=s.split(/[\s,]+/).map(Number);
   if(n.length===1&&n[0]>=1000){const d=Math.floor(n[0]/100);n=[d,n[0]-d*100]}
   if(n.length>1&&(n[1]>=60||n[2]>=60))return null;
   if(n.some(isNaN)||!n.length)return null;const d=Math.abs(n[0])+(n[1]||0)/60+(n[2]||0)/3600;return d<=mx?+((neg?-1:1)*d).toFixed(6):null}
+function parseCoordPair(v){const raw=String(v||'').trim().toUpperCase();if(!raw)return null;
+  const gm=raw.match(/^\(?\s*([+-]?\d{1,2}(?:\.\d+)?)\s*,\s*([+-]?\d{1,3}(?:\.\d+)?)\s*\)?$/);
+  if(gm){const la=+gm[1],lo=+gm[2];return isFinite(la)&&isFinite(lo)&&Math.abs(la)<=90&&Math.abs(lo)<=180?[+la.toFixed(6),+lo.toFixed(6),gm[1],gm[2]]:null}
+  const ne=raw.replace(/[^0-9. NSEW,\/]/g,'').trim().match(/^([NS]\s*[\d. ]*\d|[\d. ]*\d\s*[NS])\s*[,\/]?\s*([EW]\s*[\d. ]*\d|[\d. ]*\d\s*[EW])$/);
+  if(ne){const la=parseCoord(ne[1],90),lo=parseCoord(ne[2],180);if(la!==null&&lo!==null)return [la,lo,ne[1],ne[2]]}
+  return null}
+function llPaste(el){const c=parseCoordPair(el.value);if(c){$('fLat').value=c[2];$('fLon').value=c[3]}}
 function autoType(){if(!S.pts.length)return 'PZ';return 'CP'+(Math.max(0,...S.pts.map(p=>+(/^CP(\d+)/i.exec(p.type)||[0,0])[1]))+1)}
 function addPt(lat,lon){const n=S.pts.length,at=n&&kind(S.pts[n-1].type)==='LZ'?n-1:n; // keep LZ last
   resetBox(at-1);S.pts.splice(at,0,{type:autoType(),name:$('fName').value.trim(),lat:+lat.toFixed(6),lon:+lon.toFixed(6),alt:''});
   $('fName').value='';draw()}
 function addFromForm(){if(S.ui.mode==='map')return alert('โหมด On MAP: คลิกบนแผนที่เพื่อวางจุด');
-  const la=parseCoord($('fLat').value,90),lo=parseCoord($('fLon').value,180);if(la===null||lo===null)return alert('ใส่ Lat/Lon ให้ถูกต้อง');
+  const c=parseCoordPair($('fLat').value)||parseCoordPair($('fLon').value);
+  const la=c?c[0]:parseCoord($('fLat').value,90),lo=c?c[1]:parseCoord($('fLon').value,180);if(la===null||lo===null)return alert('ใส่ Lat/Lon ให้ถูกต้อง');
   addPt(la,lo);map.panTo([la,lo]);$('fLat').value=$('fLon').value=''}
 function setMode(m){S.ui.mode=m;$('mOn').classList.toggle('on',m==='map');$('mLL').classList.toggle('on',m==='ll');$('llBox').style.display=m==='ll'?'':'none';
   $('modeHint').textContent=m==='map'?'คลิกบนแผนที่เพื่อเพิ่มจุดด้วยค่าในฟอร์มนี้':'กรอกพิกัดแล้วกด Add ROUTE';
@@ -951,11 +959,12 @@ async function setAirports(v){S.ui.airports=!!v;$('shAirports').checked=!!v;save
 const plNorm=t=>String(t||'').toUpperCase().replace(/\s+/g,'');
 function plFind(q){const u=plNorm(q);if(!u||!PL)return [];const ex=PL.filter(p=>p.id===u);if(ex.length)return ex;
   const r=[];for(const p of PL){if(plNorm(p.id+p.n+p.sub).includes(u)){r.push(p);if(r.length>=12)break}}return r}
-const PL_K={AD:'สนามบิน',ARMY:'สนามบิน ทบ.',UNIT:'หน่วยบิน',CAMP:'ค่ายทหาร',OSM:'สถานที่'};
+const PL_K={AD:'สนามบิน',ARMY:'สนามบิน ทบ.',UNIT:'หน่วยบิน',CAMP:'ค่ายทหาร',OSM:'สถานที่',COORD:'พิกัด'};
 function srList(){const q=$('srQ').value.trim(),box=$('srR');if(q.length<2){box.innerHTML='';return}
   plLoad().then(()=>{if($('srQ').value.trim()!==q)return;const r=plFind(q);window.srHits=r;
    box.innerHTML=r.map((p,i)=>`<div onclick="srShow(srHits[${i}])"><b>${esc(p.id||PL_K[p.k]||'')}</b>${esc(p.n)}<small>${esc(p.sub||'')}</small></div>`).join('')})}
 function srGo(){const q=$('srQ').value.trim();if(!q)return;
+  const c=parseCoordPair(q);if(c){srShow({id:'',n:`${c[0]}, ${c[1]}`,sub:'Google Maps',lat:c[0],lon:c[1],k:'COORD'});return}
   plLoad().then(()=>{const r=plFind(q);if(r.length){srShow(r[0]);return}
    fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=th&q='+encodeURIComponent(q)).then(r=>r.json()).then(j=>{
     if(!j.length)return alert('ไม่พบสถานที่');const f=String(j[0].display_name||q);
